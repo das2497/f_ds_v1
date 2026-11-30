@@ -72,6 +72,60 @@ class GoogleSheetsService
         return filled($this->spreadsheetId()) && filled($this->credentialsConfig());
     }
 
+    /**
+     * Reading another spreadsheet only needs the service account itself,
+     * not this app's own sync spreadsheet ID that configured() also checks.
+     */
+    public function canReadSpreadsheets(): bool
+    {
+        return filled($this->credentialsConfig());
+    }
+
+    public function serviceAccountEmail(): ?string
+    {
+        return $this->credentialsConfig()['client_email'] ?? null;
+    }
+
+    /**
+     * Every tab of any spreadsheet shared with the service account, as
+     * formatted cell text — two calls total (tab list + one batchGet)
+     * regardless of how many tabs or rows there are.
+     *
+     * @return array<string, array<int, array<int, string>>> tab title => rows of cells
+     */
+    public function readAllTabs(string $spreadsheetId): array
+    {
+        $baseUrl = self::BASE_URL.'/'.rawurlencode($spreadsheetId);
+
+        $titles = collect($this->http()->get($baseUrl, ['fields' => 'sheets.properties.title'])->json('sheets', []))
+            ->pluck('properties.title')
+            ->filter()
+            ->values()
+            ->all();
+
+        if ($titles === []) {
+            return [];
+        }
+
+        // batchGet wants a repeated `ranges=` param, which the Http
+        // client's array query encoding (ranges[0]=…) doesn't produce.
+        $query = collect($titles)
+            ->map(fn (string $title) => 'ranges='.rawurlencode("'".str_replace("'", "''", $title)."'"))
+            ->implode('&');
+
+        $valueRanges = $this->http()->get("{$baseUrl}/values:batchGet?{$query}")->json('valueRanges', []);
+
+        $tabs = [];
+        foreach ($titles as $i => $title) {
+            $tabs[$title] = array_map(
+                fn (array $row) => array_map(fn ($cell) => (string) $cell, $row),
+                $valueRanges[$i]['values'] ?? []
+            );
+        }
+
+        return $tabs;
+    }
+
     public function upsertProduct(Product $product): void
     {
         $this->upsertRow(self::PRODUCTS_SHEET, self::PRODUCT_HEADERS, $product->id, $this->productRow($product));

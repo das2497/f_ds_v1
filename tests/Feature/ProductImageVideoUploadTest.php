@@ -129,6 +129,7 @@ class ProductImageVideoUploadTest extends TestCase
             'video_path' => $oldVideoPath,
             'is_active' => true,
         ]);
+        $product->variants()->create(['sku' => 'MUG-1', 'option_label' => 'Default', 'cost_price' => 8, 'stock_status' => 'in_stock', 'is_active' => true]);
 
         $response = $this->actingAs($this->admin())->put(route('admin.products.update', $product), [
             'title' => 'Black Glossy Mug',
@@ -164,6 +165,7 @@ class ProductImageVideoUploadTest extends TestCase
             'images' => [],
             'is_active' => true,
         ]);
+        $product->variants()->create(['sku' => 'MUG-1', 'option_label' => 'Default', 'cost_price' => 8, 'stock_status' => 'in_stock', 'is_active' => true]);
 
         $response = $this->actingAs($this->admin())->put(route('admin.products.update', $product), [
             'title' => 'Black Glossy Mug',

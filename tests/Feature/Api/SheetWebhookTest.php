@@ -65,6 +65,7 @@ class SheetWebhookTest extends TestCase
     public function test_editing_a_product_row_updates_the_product(): void
     {
         $product = $this->product();
+        $this->variant($product);
 
         $response = $this->postJson('/api/sheet-sync/webhook', [
             'sheet' => 'Products',
@@ -153,6 +154,7 @@ class SheetWebhookTest extends TestCase
     public function test_editing_a_product_row_with_a_valid_category_and_subcategory_resolves_them_by_name(): void
     {
         $product = $this->product();
+        $this->variant($product);
         $category = Category::create(['name' => 'Toys & Games', 'slug' => 'toys-games']);
         $subcategory = Subcategory::create(['category_id' => $category->id, 'name' => 'Outdoor Play', 'slug' => 'outdoor-play']);
 
@@ -201,6 +203,7 @@ class SheetWebhookTest extends TestCase
     {
         $category = Category::create(['name' => 'Toys & Games', 'slug' => 'toys-games']);
         $product = $this->product(['category_id' => $category->id]);
+        $this->variant($product);
 
         $response = $this->postJson('/api/sheet-sync/webhook', [
             'sheet' => 'Products',
@@ -217,5 +220,33 @@ class SheetWebhookTest extends TestCase
         $product->refresh();
         $this->assertNull($product->category_id);
         $this->assertNull($product->subcategory_id);
+    }
+
+    public function test_setting_active_on_a_draft_with_no_active_variant_is_rejected(): void
+    {
+        $product = $this->product();
+
+        $this->postJson('/api/sheet-sync/webhook', [
+            'sheet' => 'Products',
+            'id' => $product->id,
+            'values' => ['Title' => 'Original Title', 'Price' => '10', 'Active' => 'TRUE'],
+        ], ['Authorization' => 'Bearer test-sheet-token'])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'No active variants yet — add or fetch them in the app before setting Active to TRUE.');
+
+        $this->assertFalse($product->fresh()->is_active);
+    }
+
+    public function test_an_already_active_product_without_variants_can_still_be_edited(): void
+    {
+        $product = $this->product(['is_active' => true]);
+
+        $this->postJson('/api/sheet-sync/webhook', [
+            'sheet' => 'Products',
+            'id' => $product->id,
+            'values' => ['Title' => 'Renamed', 'Price' => '10', 'Active' => 'TRUE'],
+        ], ['Authorization' => 'Bearer test-sheet-token'])->assertOk();
+
+        $this->assertSame('Renamed', $product->fresh()->title);
     }
 }

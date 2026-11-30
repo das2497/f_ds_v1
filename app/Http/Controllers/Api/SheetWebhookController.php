@@ -66,11 +66,17 @@ class SheetWebhookController extends Controller
             return response()->json(['error' => $this->firstError($e)], 422);
         }
 
+        $isActive = $this->toBoolean($data['Active']);
+
+        if ($isActive && ! $product->is_active && ! $product->hasActiveVariant()) {
+            return response()->json(['error' => 'No active variants yet — add or fetch them in the app before setting Active to TRUE.'], 422);
+        }
+
         $product->update([
             'title' => $data['Title'],
             'description' => DescriptionSanitizer::sanitize($data['Description'] ?? null),
             'price' => $data['Price'],
-            'is_active' => $this->toBoolean($data['Active']),
+            'is_active' => $isActive,
             'category_id' => $categoryId,
             'subcategory_id' => $subcategoryId,
         ]);

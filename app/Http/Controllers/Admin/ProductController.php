@@ -355,6 +355,10 @@ class ProductController extends Controller
 
     public function toggleStatus(Product $product): RedirectResponse
     {
+        if (! $product->is_active && ! $product->hasActiveVariant()) {
+            return back()->withErrors(['is_active' => "\"{$product->title}\" has no active variants yet — add or fetch them on its edit page before activating it."]);
+        }
+
         $product->update(['is_active' => ! $product->is_active]);
 
         AuditLog::record(
@@ -523,6 +527,10 @@ class ProductController extends Controller
             return back()->withErrors(['variants' => $skuError])->withInput();
         }
 
+        if ($request->boolean('is_active') && ! $this->willHaveActiveVariant($product, $validated)) {
+            return back()->withErrors(['is_active' => 'A product needs at least one active variant before it can be Active — add one (or use "Fetch from AliExpress"), or untick Active to save it as a draft.'])->withInput();
+        }
+
         $oldPrice = (float) $product->price;
 
         $videoPath = $product->video_path;
@@ -602,6 +610,25 @@ class ProductController extends Controller
         }
 
         return back()->with('status', 'Product updated.');
+    }
+
+    /**
+     * Judged on the state this update would leave behind: submitted rows
+     * use their posted "Active" tick, unsubmitted ones keep their current
+     * flag, and any variant being added counts (new ones start active).
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function willHaveActiveVariant(Product $product, array $validated): bool
+    {
+        $submitted = $validated['existing_variants'] ?? [];
+
+        $hasActiveExisting = $product->variants->contains(fn (ProductVariant $variant) => array_key_exists($variant->id, $submitted)
+            ? ! empty($submitted[$variant->id]['is_active'])
+            : $variant->is_active
+        );
+
+        return $hasActiveExisting || collect($validated['new_variants'] ?? [])->contains(fn ($data) => ! empty($data['add']));
     }
 
     /**

@@ -32,6 +32,18 @@
 
         <div class="row g-4">
             <div class="col-lg-8">
+                @if ($product->source_vendor === 'aliexpress')
+                    <div class="table-admin p-4 mb-3">
+                        <h6 class="mb-3"><i class="bi bi-link-45deg me-2 text-muted-slate"></i>Fetch from AliExpress</h6>
+                        <p class="small text-muted-slate">Adds this product's AliExpress photos and variants below{{ $product->variants->isEmpty() ? ', fills in an empty description, and sets the retail price from the cheapest variant\'s cost plus your '.$profitMarginPercent.'% margin' : ' and fills in an empty description' }}. Your title, category and existing variants stay as they are, and nothing is saved until you click Save Changes. Requires the Shobley Chrome extension.</p>
+                        <div class="input-group">
+                            <input type="text" id="aliexpressLink" class="form-control" value="{{ $product->source_url }}" placeholder="https://www.aliexpress.com/item/....html">
+                            <button type="button" class="btn btn-outline-secondary text-nowrap" id="aliexpressFetchBtn">Fetch from AliExpress</button>
+                        </div>
+                        <div class="small mt-2" id="aliexpressFetchStatus"></div>
+                    </div>
+                @endif
+
                 <div class="table-admin p-4 mb-3">
                     <h6 class="mb-3">Shop Listing Details</h6>
                     <div class="row g-3">
@@ -67,7 +79,7 @@
                     <div class="row g-3">
                         <div class="col-md-4">
                             <label class="form-label small">Retail Price</label>
-                            <input type="number" step="0.01" min="0" name="price" class="form-control" value="{{ old('price', $product->price) }}" required>
+                            <input type="number" step="0.01" min="0" name="price" id="productPrice" class="form-control" value="{{ old('price', $product->price) }}" required>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small">Compare-at Price <span class="text-muted-slate">(optional)</span></label>
@@ -398,14 +410,43 @@
                 input.addEventListener('change', refresh);
             });
 
-            document.querySelectorAll('.js-remove-image').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    var tile = btn.closest('.js-image-tile');
-                    var checkbox = tile.querySelector('.js-image-input');
-                    if (checkbox) checkbox.checked = false;
-                    tile.remove();
-                    refresh();
+            // Delegated so tiles added later by "Fetch from AliExpress" work too.
+            row.addEventListener('click', function (e) {
+                var btn = e.target.closest('.js-remove-image');
+                if (!btn) return;
+                var tile = btn.closest('.js-image-tile');
+                var checkbox = tile.querySelector('.js-image-input');
+                if (checkbox) checkbox.checked = false;
+                tile.remove();
+                refresh();
+            });
+
+            // Fetched photos arrive already re-hosted by
+            // AliExpressPrefillController, so they become ordinary kept tiles.
+            window.addEventListener('shobley-aliexpress-prefill', function (e) {
+                var images = (e.detail && e.detail.images) || [];
+                if (!images.length) return;
+
+                var emptyNote = row.querySelector(':scope > .col-12');
+                if (emptyNote) emptyNote.remove();
+
+                images.forEach(function (url) {
+                    var tile = document.createElement('div');
+                    tile.className = 'col-6 js-image-tile';
+                    tile.draggable = true;
+                    tile.innerHTML =
+                        '<div class="cart-item__image position-relative" style="width:100%;height:90px;cursor:grab">' +
+                            '<img draggable="false" class="js-zoom-image" style="cursor:zoom-in">' +
+                            '<input type="checkbox" name="keep_images[]" checked class="d-none js-image-input">' +
+                            '<button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 m-1 js-remove-image" style="padding:0;width:22px;height:22px;line-height:1" aria-label="Remove this image">&times;</button>' +
+                            '<span class="image-picker-item__primary-tag js-main-badge" style="display:none">Main photo</span>' +
+                        '</div>';
+                    tile.querySelector('img').src = url;
+                    tile.querySelector('input').value = url;
+                    row.appendChild(tile);
                 });
+
+                refresh();
             });
 
             var zoomModalEl = document.getElementById('imageZoomModal');
@@ -497,23 +538,34 @@
             var rowCount = {{ $customVariantStart }};
             var profitMarginPercent = {{ $profitMarginPercent }};
             var imageTemplateUrl = @json($imageTemplateUrl) || '';
+            var fetchedSkuCounter = {{ $product->variants->count() }};
 
-            function addRow() {
+            function aliexpressItemId() {
+                var link = document.getElementById('aliexpressLink');
+                var match = link ? link.value.match(/\/item\/(\d+)/) : null;
+                return match ? match[1] : null;
+            }
+
+            // `prefill`, when given, is a variant scraped by "Fetch from
+            // AliExpress" ({option_label, color, size, cost_price,
+            // weight_lb, image}).
+            function addRow(prefill) {
                 var i = rowCount++;
                 var tr = document.createElement('tr');
                 tr.innerHTML =
                     '<td>' +
                         '<img src="https://placehold.co/48x48/F8FAFC/64748B?text=No+Image" class="js-variant-thumb" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--color-border)">' +
                         '<input type="hidden" name="new_variants[' + i + '][add]" value="1">' +
+                        '<input type="hidden" name="new_variants[' + i + '][vendor_image]" class="js-variant-vendor-image">' +
                         '<input type="file" name="new_variants[' + i + '][image]" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm mt-1 js-variant-image-input js-crop-input" style="font-size:0.7rem" data-template-url="' + imageTemplateUrl + '">' +
                     '</td>' +
-                    '<td><input type="text" name="new_variants[' + i + '][option_label]" class="form-control form-control-sm" placeholder="e.g. Medium / Blue" required></td>' +
-                    '<td><input type="text" name="new_variants[' + i + '][color]" class="form-control form-control-sm" style="width:90px"></td>' +
-                    '<td><input type="text" name="new_variants[' + i + '][size]" class="form-control form-control-sm" style="width:90px"></td>' +
-                    '<td><input type="text" name="new_variants[' + i + '][sku]" class="form-control form-control-sm" placeholder="SHB-..." style="width:160px" required></td>' +
+                    '<td><input type="text" name="new_variants[' + i + '][option_label]" class="form-control form-control-sm js-variant-option-label" placeholder="e.g. Medium / Blue" required></td>' +
+                    '<td><input type="text" name="new_variants[' + i + '][color]" class="form-control form-control-sm js-variant-color" style="width:90px"></td>' +
+                    '<td><input type="text" name="new_variants[' + i + '][size]" class="form-control form-control-sm js-variant-size" style="width:90px"></td>' +
+                    '<td><input type="text" name="new_variants[' + i + '][sku]" class="form-control form-control-sm js-variant-sku" placeholder="SHB-..." style="width:160px" required></td>' +
                     '<td><input type="number" step="0.01" min="0" name="new_variants[' + i + '][cost_price]" class="form-control form-control-sm js-variant-cost-price" style="width:90px" required></td>' +
                     '<td><div class="input-group input-group-sm" style="width:110px"><span class="input-group-text">$</span><input type="number" step="0.01" min="0" name="new_variants[' + i + '][price]" class="form-control form-control-sm js-variant-price"></div></td>' +
-                    '<td><input type="number" step="0.01" min="0" name="new_variants[' + i + '][weight_lb]" class="form-control form-control-sm" style="width:80px"></td>' +
+                    '<td><input type="number" step="0.01" min="0" name="new_variants[' + i + '][weight_lb]" class="form-control form-control-sm js-variant-weight" style="width:80px"></td>' +
                     '<td><button type="button" class="btn-icon btn-icon-danger js-remove-custom-variant" title="Remove"><i class="bi bi-trash3"></i></button></td>';
 
                 tbody.appendChild(tr);
@@ -554,9 +606,58 @@
                         delete priceInput.dataset.autoPrice;
                     }
                 });
+
+                if (prefill) {
+                    tr.querySelector('.js-variant-option-label').value = prefill.option_label || '';
+                    tr.querySelector('.js-variant-color').value = prefill.color || '';
+                    tr.querySelector('.js-variant-size').value = prefill.size || '';
+                    tr.querySelector('.js-variant-weight').value = prefill.weight_lb || '';
+                    costInput.value = prefill.cost_price != null ? prefill.cost_price : '';
+                    if (prefill.image) {
+                        tr.querySelector('.js-variant-vendor-image').value = prefill.image;
+                        tr.querySelector('.js-variant-thumb').src = prefill.image;
+                    }
+                    var itemId = aliexpressItemId();
+                    if (itemId) {
+                        tr.querySelector('.js-variant-sku').value = 'ALI-' + itemId + '-' + (++fetchedSkuCounter);
+                    }
+                    suggestPrice();
+                }
             }
 
-            addButton.addEventListener('click', addRow);
+            addButton.addEventListener('click', function () { addRow(); });
+
+            window.addEventListener('shobley-aliexpress-prefill', function (e) {
+                ((e.detail && e.detail.variants) || []).forEach(function (variant) { addRow(variant); });
+            });
+        })();
+
+        (function () {
+            var descSurface = document.querySelector('#productForm [data-rte-surface]');
+            var descSource = document.getElementById('descriptionField');
+            var priceField = document.getElementById('productPrice');
+            var hasVariants = @json($product->variants->isNotEmpty());
+            var profitMarginPercent = {{ $profitMarginPercent }};
+
+            window.addEventListener('shobley-aliexpress-prefill', function (e) {
+                var data = e.detail || {};
+
+                if (data.description && descSurface && descSource && ! descSource.value.trim()) {
+                    descSurface.textContent = data.description;
+                    descSource.value = data.description;
+                }
+
+                // Only on a variant-less draft (e.g. imported from the
+                // catalog sheet), whose price is just the sheet's
+                // placeholder — never overwrites a price someone already set
+                // on a product that's been through this before.
+                var costs = (data.variants || [])
+                    .map(function (variant) { return parseFloat(variant.cost_price); })
+                    .filter(function (cost) { return ! isNaN(cost) && cost >= 0; });
+                if (! hasVariants && priceField && costs.length) {
+                    priceField.value = (Math.min.apply(null, costs) * (1 + profitMarginPercent / 100)).toFixed(2);
+                }
+            });
         })();
     </script>
 </x-admin-layout>

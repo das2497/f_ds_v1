@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Felixes USA — AliExpress Importer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Scrape the AliExpress product page you're viewing and send it to the Felixes USA admin as a new Inactive product, one click.",
   "action": {
     "default_popup": "popup.html",
@@ -23,7 +23,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://shobley.com/admin/products/create-manual*"],
+      "matches": ["https://shobley.com/admin/products/create-manual*", "https://shobley.com/admin/products/*/edit*"],
       "js": ["admin.js"],
       "run_at": "document_idle"
     }

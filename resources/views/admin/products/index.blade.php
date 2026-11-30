@@ -2,6 +2,12 @@
     @if (session('status'))
         <div class="alert alert-success">{{ session('status') }}</div>
     @endif
+    @error('sheet_url')
+        <div class="alert alert-danger">{{ $message }}</div>
+    @enderror
+    @error('is_active')
+        <div class="alert alert-danger">{{ $message }}</div>
+    @enderror
 
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <form method="GET" class="d-flex gap-2">
@@ -11,10 +17,14 @@
                 <option value="printful" @selected(request('origin') === 'printful')>Printful</option>
                 <option value="cj" @selected(request('origin') === 'cj')>CJDropshipping</option>
                 <option value="manual" @selected(request('origin') === 'manual')>Manual</option>
+                <option value="aliexpress" @selected(request('origin') === 'aliexpress')>AliExpress</option>
             </select>
             <button class="btn btn-sm btn-outline-secondary" type="submit"><i class="bi bi-search"></i></button>
         </form>
         <div class="d-flex gap-2">
+            @if (auth()->user()->hasAnyRole(['admin', 'super-admin']))
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#importSheetModal"><i class="bi bi-file-earmark-spreadsheet"></i> Import from Google Sheet</button>
+            @endif
             <a href="{{ route('admin.products.create-manual') }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Add Manually</a>
             <a href="{{ route('admin.products-selected') }}" class="btn btn-accent btn-sm"><i class="bi bi-plus-lg"></i> Source New Product</a>
         </div>
@@ -66,6 +76,8 @@
                                 <span class="badge rounded-pill" style="background:#DBEAFE;color:#1E40AF">CJDropshipping</span>
                             @elseif ($product->source_vendor === 'manual')
                                 <span class="badge rounded-pill" style="background:#F1F5F9;color:#475569">Manual</span>
+                            @elseif ($product->source_vendor === 'aliexpress')
+                                <span class="badge rounded-pill" style="background:#FFEDD5;color:#C2410C">AliExpress</span>
                             @else
                                 <span class="text-muted-slate small">—</span>
                             @endif
@@ -108,4 +120,27 @@
     </div>
 
     <div class="mt-3">{{ $products->links() }}</div>
+
+    @if (auth()->user()->hasAnyRole(['admin', 'super-admin']))
+        <div class="modal fade" id="importSheetModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog">
+                <form action="{{ route('admin.products.import-sheet') }}" method="POST" class="modal-content" onsubmit="this.querySelector('[type=submit]').disabled = true; this.querySelector('[type=submit]').textContent = 'Importing…';">
+                    @csrf
+                    <div class="modal-header">
+                        <h5 class="modal-title">Import from Google Sheet</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted-slate">Every row with an AliExpress link becomes an <strong>inactive draft</strong> product, filed under a category named after its tab and its "Subcategory" column (created inactive if they don't exist yet). Photos and variants come later — open each draft and use "Fetch from AliExpress". Rows already imported are skipped, so it's safe to run again after adding rows.</p>
+                        <p class="small text-muted-slate">The sheet must be shared (Viewer) with the Google service account set up under Gateway Settings.</p>
+                        <label class="form-label small" for="importSheetUrl">Google Sheet link</label>
+                        <input type="url" name="sheet_url" id="importSheetUrl" class="form-control" placeholder="https://docs.google.com/spreadsheets/d/…" value="{{ old('sheet_url') }}" required>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="submit" class="btn btn-accent">Import</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
 </x-admin-layout>

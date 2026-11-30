@@ -90,6 +90,16 @@ class Product extends Model
         return $this->hasOne(AiProductScore::class);
     }
 
+    /**
+     * Shoppers can only buy a variant, so a product with no active one
+     * can't be put on sale — e.g. a draft imported from the catalog
+     * sheet before its variants were fetched from AliExpress.
+     */
+    public function hasActiveVariant(): bool
+    {
+        return $this->variants()->where('is_active', true)->exists();
+    }
+
     public function isPurchasedBy(?User $user): bool
     {
         if (! $user) {

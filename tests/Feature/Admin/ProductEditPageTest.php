@@ -164,4 +164,44 @@ class ProductEditPageTest extends TestCase
         $response->assertOk();
         $response->assertSee('https://www.aliexpress.com/item/1005006260949497.html', false);
     }
+
+    public function test_a_variantless_aliexpress_draft_offers_fetch_from_aliexpress_prefilled_with_its_link(): void
+    {
+        $admin = $this->admin();
+
+        $product = Product::create([
+            'source_vendor' => 'aliexpress',
+            'source_url' => 'https://www.aliexpress.us/item/3256811621494051.html',
+            'title' => 'Plush Dog Bed',
+            'slug' => 'plush-dog-bed',
+            'price' => 58.45,
+            'images' => [],
+            'is_active' => false,
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.products.edit', $product));
+
+        $response->assertOk();
+        $response->assertSee('id="aliexpressFetchBtn"', false);
+        $response->assertSee('id="aliexpressLink" class="form-control" value="https://www.aliexpress.us/item/3256811621494051.html"', false);
+        $response->assertSee('sets the retail price from the cheapest variant');
+    }
+
+    public function test_a_non_aliexpress_product_has_no_fetch_from_aliexpress_button(): void
+    {
+        $admin = $this->admin();
+
+        $product = Product::create([
+            'source_vendor' => 'manual',
+            'title' => 'Handmade Mug',
+            'slug' => 'handmade-mug',
+            'price' => 20,
+            'images' => [],
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.products.edit', $product))
+            ->assertOk()
+            ->assertDontSee('id="aliexpressFetchBtn"', false);
+    }
 }

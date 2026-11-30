@@ -1,7 +1,7 @@
 /**
- * Runs only on the store's own "Add Product Manually" admin page (see
- * manifest.json's second content_scripts entry). Powers the "Fetch from
- * AliExpress" button there: scrapes the pasted product link the same way
+ * Runs only on the store's own "Add Product Manually" and product edit
+ * admin pages (see manifest.json's second content_scripts entry). Powers
+ * the "Fetch from AliExpress" button there: scrapes the pasted product link the same way
  * the AliExpress-side buttons do (via background.js, since that's the
  * only thing that can actually load and render an AliExpress page), has
  * the app's own backend download/re-host the images, and hands the
@@ -62,7 +62,7 @@
       }
 
       window.dispatchEvent(new CustomEvent('shobley-aliexpress-prefill', { detail: body }));
-      setStatus('Filled in title, description, ' + body.images.length + ' image(s) and ' + body.variants.length + ' variant(s) — review before publishing.');
+      setStatus('Fetched ' + body.images.length + ' image(s) and ' + body.variants.length + ' variant(s) — review them below, then save.');
     } catch (err) {
       setStatus('Could not fetch: ' + err.message, 'error');
     } finally {
