@@ -2044,6 +2044,87 @@ body {
 .btn-icon-positive:hover { color: var(--color-positive); border-color: var(--color-positive); }
 .btn-icon-danger:hover { color: var(--color-danger); border-color: var(--color-danger); }
 
+/* ---------- Category Management (Admin) ---------- */
+
+.category-icon-badge {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--color-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+}
+
+.subcategory-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  padding: 0.3rem 0.4rem 0.3rem 0.75rem;
+  font-size: 0.82rem;
+  color: var(--color-text);
+}
+.subcategory-chip__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  border-radius: 50%;
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.subcategory-chip__btn:hover { background: var(--color-border); color: var(--color-text); }
+.subcategory-chip__btn--danger:hover { background: #FEE2E2; color: var(--color-danger); }
+
+.subcategory-chip--add {
+  border-style: dashed;
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: transparent;
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.3rem 0.85rem;
+}
+.subcategory-chip--add:hover { background: rgba(37, 99, 235, 0.06); }
+
+.icon-picker__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.icon-option {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 1.05rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.icon-option:hover { border-color: var(--color-accent); color: var(--color-accent); }
+.icon-option.active {
+  border-color: var(--color-accent);
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--color-accent);
+}
+
 /* ---------- Analytics / Charts ---------- */
 
 .stat-delta {
