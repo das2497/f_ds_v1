@@ -176,7 +176,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::delete('/homepage-section-items/{homepageSectionItem}', [HomepageSectionController::class, 'destroyItem'])->name('homepage-section-items.destroy');
     Route::post('/homepage-section-items/{homepageSectionItem}/move', [HomepageSectionController::class, 'moveItem'])->name('homepage-section-items.move');
 
-    Route::post('/products/import-sheet', ProductSheetImportController::class)->name('products.import-sheet');
+    Route::post('/products/import-sheet', [ProductSheetImportController::class, 'store'])->name('products.import-sheet');
+    Route::delete('/products/import-sheet/status', [ProductSheetImportController::class, 'dismiss'])->name('products.import-sheet.dismiss');
     Route::post('/products/delete-sheet/preview', [ProductSheetDeleteController::class, 'preview'])->name('products.delete-sheet.preview');
     Route::delete('/products/delete-sheet', [ProductSheetDeleteController::class, 'destroy'])->name('products.delete-sheet');
     Route::put('/products/{product}/toggle-status', [AdminProductController::class, 'toggleStatus'])->name('products.toggle-status');

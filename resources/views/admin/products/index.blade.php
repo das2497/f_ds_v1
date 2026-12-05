@@ -8,6 +8,40 @@
     @error('is_active')
         <div class="alert alert-danger">{{ $message }}</div>
     @enderror
+    @if ($sheetImport)
+        @php
+            $importStatus = app(\App\Services\GoogleSheets\ProductSheetImportStatus::class);
+            $importStale = $importStatus->isStale($sheetImport);
+            $importActive = $importStatus->isActive($sheetImport) && ! $importStale;
+        @endphp
+        <div class="alert {{ $importActive ? 'alert-info' : ($sheetImport['status'] === 'completed' ? 'alert-success' : ($importStale ? 'alert-warning' : 'alert-danger')) }} d-flex justify-content-between align-items-start gap-3" id="sheetImportStatus">
+            <div>
+                @if ($importActive)
+                    <div class="fw-semibold"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Importing from Google Sheet…</div>
+                    <div class="small">{{ $sheetImport['rows_done'] }} of {{ $sheetImport['total_rows'] }} rows checked, {{ $sheetImport['summary']['created'] }} draft products created so far. It runs in the background in short steps (about one a minute), so you can leave this page — it refreshes itself.</div>
+                @elseif ($importStale)
+                    <div class="fw-semibold">The Google Sheet import hasn't moved for over {{ $importStatus::STALE_AFTER_MINUTES }} minutes ({{ $sheetImport['rows_done'] }} of {{ $sheetImport['total_rows'] }} rows).</div>
+                    <div class="small">Background work runs from the cPanel cron job for <code>php artisan schedule:run</code> (every minute) — check it's set up. The import carries on by itself once it runs, or you can start it again.</div>
+                @elseif ($sheetImport['status'] === 'completed')
+                    <div class="fw-semibold">Google Sheet import finished.</div>
+                    <div class="small">{{ $sheetImport['message'] }}</div>
+                @else
+                    <div class="fw-semibold">The Google Sheet import stopped.</div>
+                    <div class="small">{{ $sheetImport['error'] }}</div>
+                @endif
+            </div>
+            @unless ($importActive)
+                <form action="{{ route('admin.products.import-sheet.dismiss') }}" method="POST">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="btn-close" title="Dismiss"></button>
+                </form>
+            @endunless
+        </div>
+        @if ($importActive)
+            <script>setTimeout(() => window.location.reload(), 20000);</script>
+        @endif
+    @endif
     @if ($preview = session('sheetDeletePreview'))
         @php
             $deleteCount = $preview['inactive'] + ($preview['include_active'] ? $preview['active'] : 0);
@@ -152,14 +186,14 @@
     @if (auth()->user()->hasAnyRole(['admin', 'super-admin']))
         <div class="modal fade" id="importSheetModal" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog">
-                <form action="{{ route('admin.products.import-sheet') }}" method="POST" class="modal-content" onsubmit="this.querySelector('[type=submit]').disabled = true; this.querySelector('[type=submit]').textContent = 'Importing…';">
+                <form action="{{ route('admin.products.import-sheet') }}" method="POST" class="modal-content" onsubmit="this.querySelector('[type=submit]').disabled = true; this.querySelector('[type=submit]').textContent = 'Reading the sheet…';">
                     @csrf
                     <div class="modal-header">
                         <h5 class="modal-title">Import from Google Sheet</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
-                        <p class="small text-muted-slate">Every row with an AliExpress or CJ Dropshipping link becomes an <strong>inactive draft</strong> product, filed under a category named after its tab and its "Subcategory" column (created inactive if they don't exist yet). Rows already imported are skipped, so it's safe to run again after adding rows.</p>
+                        <p class="small text-muted-slate">Every row with an AliExpress or CJ Dropshipping link becomes an <strong>inactive draft</strong> product, filed under a category named after its tab and its "Subcategory" column (created inactive if they don't exist yet). Rows already imported are skipped, so it's safe to run again after adding rows. The import runs in the background — its progress shows at the top of this page.</p>
                         <ul class="small text-muted-slate ps-3">
                             <li><strong>AliExpress:</strong> open each draft and use "Fetch from AliExpress" (Chrome extension) to add photos and variants.</li>
                             <li><strong>CJ:</strong> photos, description and the variant list are fetched from CJ during the import — open each draft and tick the variants to sell under "Add More Variants". CJ allows about one request a second, so a few hundred CJ rows take a few minutes.</li>

@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\VendorProductCandidate;
+use App\Services\GoogleSheets\ProductSheetImportStatus;
 use App\Services\Html\DescriptionSanitizer;
 use App\Services\Images\ImageOptimizer;
 use App\Services\Vendor\PrintfulService;
@@ -65,7 +66,9 @@ class ProductController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        return view('admin.products.index', compact('products', 'sort'));
+        $sheetImport = app(ProductSheetImportStatus::class)->current();
+
+        return view('admin.products.index', compact('products', 'sort', 'sheetImport'));
     }
 
     public function create(VendorProductCandidate $candidate): View

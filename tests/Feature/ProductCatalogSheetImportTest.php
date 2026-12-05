@@ -6,6 +6,8 @@ use App\Models\AppSetting;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\GoogleSheets\ProductCatalogSheetImporter;
+use App\Services\GoogleSheets\ProductSheetImportStatus;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -194,13 +196,106 @@ class ProductCatalogSheetImportTest extends TestCase
         $this->configureServiceAccount();
         $this->fakeCatalogSheet();
 
+        // The test queue runs the background job straight away.
         $this->actingAs($admin)
             ->post(route('admin.products.import-sheet'), ['sheet_url' => self::SHEET_URL])
-            ->assertRedirect(route('admin.products', ['origin' => 'aliexpress']))
-            ->assertSessionHas('status', fn ($status) => str_contains($status, 'Imported 3 draft products (inactive) — 3 AliExpress'));
+            ->assertRedirect(route('admin.products'))
+            ->assertSessionHas('status', fn ($status) => str_contains($status, 'Import started for 5 rows'));
 
         $this->assertSame(3, Product::count());
-        $this->assertDatabaseHas('audit_logs', ['action' => 'Products Imported from Google Sheet']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'Products Imported from Google Sheet', 'user_id' => $admin->id]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.products'))
+            ->assertSee('Google Sheet import finished.')
+            ->assertSee('Imported 3 draft products (inactive) — 3 AliExpress');
+    }
+
+    public function test_a_stop_time_splits_the_import_into_runs_that_resume_where_the_last_one_stopped(): void
+    {
+        $this->configureServiceAccount();
+        $this->fakeCatalogSheet();
+        $importer = app(ProductCatalogSheetImporter::class);
+
+        $startRow = 0;
+        $runs = 0;
+        $created = 0;
+
+        do {
+            // A stop time already past: each run still does one row.
+            $result = $importer->import(self::SHEET_URL, startRow: $startRow, stopAt: microtime(true) - 1);
+            $created += $result['created'];
+            $startRow = $result['next_row'] ?? $startRow;
+            $runs++;
+        } while ($result['next_row'] !== null);
+
+        $this->assertSame(5, $runs);
+        $this->assertSame(5, $result['total_rows']);
+        $this->assertSame(3, $created);
+        $this->assertSame(3, Product::count());
+    }
+
+    public function test_a_second_import_waits_for_the_running_one(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        $this->configureServiceAccount();
+        $this->fakeCatalogSheet();
+
+        app(ProductSheetImportStatus::class)->start(self::SHEET_URL, 5, $admin->id);
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.import-sheet'), ['sheet_url' => self::SHEET_URL])
+            ->assertSessionHasErrors(['sheet_url' => 'A Google Sheet import is already running — its progress is shown at the top of this page. Start another once it finishes.']);
+
+        $this->assertSame(0, Product::count());
+
+        $this->actingAs($admin)
+            ->get(route('admin.products'))
+            ->assertSee('Importing from Google Sheet…')
+            ->assertSee('0 of 5 rows checked');
+    }
+
+    public function test_a_stuck_import_says_to_check_the_cron_job_and_does_not_block_a_new_one(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        $this->configureServiceAccount();
+        $this->fakeCatalogSheet();
+
+        app(ProductSheetImportStatus::class)->start(self::SHEET_URL, 5, $admin->id);
+        $this->travel(ProductSheetImportStatus::STALE_AFTER_MINUTES + 1)->minutes();
+
+        $this->actingAs($admin)
+            ->get(route('admin.products'))
+            ->assertSee('moved for over')
+            ->assertSee('schedule:run');
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.import-sheet'), ['sheet_url' => self::SHEET_URL])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(3, Product::count());
+    }
+
+    public function test_a_finished_import_message_can_be_dismissed(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        $this->configureServiceAccount();
+        $this->fakeCatalogSheet();
+
+        $this->actingAs($admin)->post(route('admin.products.import-sheet'), ['sheet_url' => self::SHEET_URL]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.products.import-sheet.dismiss'))
+            ->assertRedirect(route('admin.products'));
+
+        $this->assertNull(app(ProductSheetImportStatus::class)->current());
+        $this->actingAs($admin)->get(route('admin.products'))->assertDontSee('Google Sheet import finished.');
     }
 
     public function test_an_invalid_link_is_rejected_with_a_message(): void

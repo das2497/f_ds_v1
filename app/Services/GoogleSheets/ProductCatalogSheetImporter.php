@@ -87,17 +87,25 @@ class ProductCatalogSheetImporter
     }
 
     /**
+     * Imports the sheet's product rows from `$startRow` on (counted across
+     * all tabs, in sheet order). With `$stopAt` (a microtime) it stops at
+     * the first row reached after that time — always doing at least one —
+     * and `next_row` says where to carry on; it's null once every row is
+     * done. That's how ImportProductCatalogSheetJob splits a big sheet into
+     * runs short enough for shared hosting's time limits.
+     *
      * `cj_unfetched` counts CJ drafts still missing their photos and
      * variants (CJ unreachable or not connected) — importing the same
      * sheet again retries them.
      *
-     * @return array{created: int, created_by_vendor: array{aliexpress: int, cj: int}, existing: int, skipped: int, tabs: array<string, int>, new_categories: array<int, string>, cj_unfetched: int, cj_configured: bool}
+     * @return array{created: int, created_by_vendor: array{aliexpress: int, cj: int}, existing: int, skipped: int, tabs: array<string, int>, new_categories: array<int, string>, cj_unfetched: int, cj_configured: bool, next_row: int|null, total_rows: int}
      *
      * @throws RuntimeException with an admin-readable reason when the sheet can't be read
      */
-    public function import(string $urlOrId, bool $dryRun = false): array
+    public function import(string $urlOrId, bool $dryRun = false, int $startRow = 0, ?float $stopAt = null): array
     {
         $tabs = $this->readCatalog($urlOrId);
+        $nextRow = null;
 
         $this->categoryCache = [];
         $this->subcategoryCache = [];
@@ -112,10 +120,20 @@ class ProductCatalogSheetImporter
         // sync Sheet one API call at a time — thousands of calls for a
         // full catalog, far past Google's per-minute quota. Muted here and
         // pushed in bulk afterwards instead, the way sheets:backfill does.
-        Model::withoutEvents(function () use ($tabs, $dryRun, &$summary, &$createdIds) {
+        Model::withoutEvents(function () use ($tabs, $dryRun, $startRow, $stopAt, &$summary, &$createdIds, &$nextRow) {
             $seenItemIds = [];
 
-            foreach ($this->productRows($tabs) as ['tab' => $tabTitle, 'category' => $categoryName, 'columns' => $columns, 'row' => $row, 'title' => $title, 'link' => $link]) {
+            foreach ($this->productRows($tabs) as $index => ['tab' => $tabTitle, 'category' => $categoryName, 'columns' => $columns, 'row' => $row, 'title' => $title, 'link' => $link]) {
+                if ($index < $startRow) {
+                    continue;
+                }
+
+                if ($stopAt !== null && $index > $startRow && microtime(true) >= $stopAt) {
+                    $nextRow = $index;
+
+                    break;
+                }
+
                 $summary['tabs'][$tabTitle] ??= 0;
 
                 if ($link === null) {
@@ -165,7 +183,49 @@ class ProductCatalogSheetImporter
             'new_categories' => array_keys($this->newCategoryLabels),
             'cj_unfetched' => $this->cjUnfetched,
             'cj_configured' => $this->cj->configured(),
+            'next_row' => $nextRow,
+            'total_rows' => iterator_count($this->productRows($tabs)),
         ];
+    }
+
+    /**
+     * How many product rows the sheet has — read up front so the products
+     * page can show a background import's progress.
+     *
+     * @throws RuntimeException with an admin-readable reason when the sheet can't be read
+     */
+    public function productRowCount(string $urlOrId): int
+    {
+        return iterator_count($this->productRows($this->readCatalog($urlOrId)));
+    }
+
+    /**
+     * The admin-facing one-paragraph result of an import (or of all the
+     * runs of a background import, added together).
+     *
+     * @param  array{created: int, created_by_vendor: array{aliexpress: int, cj: int}, existing: int, skipped: int, new_categories: array<int, string>, cj_unfetched: int, cj_configured: bool}  $summary
+     */
+    public static function summaryMessage(array $summary): string
+    {
+        $vendors = array_filter([
+            $summary['created_by_vendor']['aliexpress'] ? "{$summary['created_by_vendor']['aliexpress']} AliExpress" : null,
+            $summary['created_by_vendor']['cj'] ? "{$summary['created_by_vendor']['cj']} CJ" : null,
+        ]);
+
+        $message = "Imported {$summary['created']} draft products (inactive)".($vendors !== [] ? ' — '.implode(', ', $vendors) : '')
+            ."; {$summary['existing']} were already imported, {$summary['skipped']} rows had no AliExpress or CJ link.";
+
+        if ($summary['cj_unfetched'] > 0) {
+            $message .= " {$summary['cj_unfetched']} CJ products have no photos or variants yet because "
+                .($summary['cj_configured'] ? "CJ Dropshipping couldn't be reached" : "CJ Dropshipping isn't connected under Super Admin > Gateway Settings")
+                .' — import the same sheet again to retry them.';
+        }
+
+        if ($summary['new_categories'] !== []) {
+            $message .= ' New inactive categories: '.count($summary['new_categories']).' — activate them under Categories when ready.';
+        }
+
+        return $message;
     }
 
     /**

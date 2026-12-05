@@ -6,6 +6,7 @@ use App\Models\AppSetting;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\VendorProductCandidate;
+use App\Services\GoogleSheets\ProductSheetImportStatus;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -210,17 +211,6 @@ class ProductCatalogSheetCjImportTest extends TestCase
         $this->assertSame([], $researched->fresh()->images);
     }
 
-    public function test_the_products_page_import_lands_on_the_cj_filter(): void
-    {
-        config(['services.cj.api_key' => 'test-cj-key']);
-        $this->fakeSheetAndCj();
-
-        $this->actingAs($this->admin())
-            ->post(route('admin.products.import-sheet'), ['sheet_url' => self::SHEET_URL])
-            ->assertRedirect(route('admin.products', ['origin' => 'cj']))
-            ->assertSessionHas('status', fn ($status) => str_contains($status, 'Imported 2 draft products (inactive) — 2 CJ'));
-    }
-
     public function test_a_sheet_mixing_aliexpress_and_cj_rows_imports_both(): void
     {
         config(['services.cj.api_key' => 'test-cj-key']);
@@ -230,8 +220,9 @@ class ProductCatalogSheetCjImportTest extends TestCase
 
         $this->actingAs($this->admin())
             ->post(route('admin.products.import-sheet'), ['sheet_url' => self::SHEET_URL])
-            ->assertRedirect(route('admin.products'))
-            ->assertSessionHas('status', fn ($status) => str_contains($status, '1 AliExpress, 2 CJ'));
+            ->assertRedirect(route('admin.products'));
+
+        $this->assertStringContainsString('Imported 3 draft products (inactive) — 1 AliExpress, 2 CJ', app(ProductSheetImportStatus::class)->current()['message']);
 
         $this->assertSame('aliexpress', Product::where('title', 'Cat Tree')->value('source_vendor'));
     }
