@@ -70,17 +70,7 @@ class ProductCatalogSheetImporter
      */
     public function import(string $urlOrId, bool $dryRun = false): array
     {
-        $spreadsheetId = self::spreadsheetIdFrom($urlOrId);
-
-        if ($spreadsheetId === null) {
-            throw new RuntimeException('That doesn\'t look like a Google Sheets link.');
-        }
-
-        if (! $this->sheets->canReadSpreadsheets()) {
-            throw new RuntimeException('Google Sheets isn\'t configured yet — add the service account under Super Admin > Gateway Settings first.');
-        }
-
-        $tabs = $this->readTabs($spreadsheetId);
+        $tabs = $this->readCatalog($urlOrId);
 
         $this->categoryCache = [];
         $this->subcategoryCache = [];
@@ -96,50 +86,32 @@ class ProductCatalogSheetImporter
         Model::withoutEvents(function () use ($tabs, $dryRun, &$summary, &$createdIds) {
             $seenItemIds = [];
 
-            foreach ($tabs as $tabTitle => $rows) {
-                $headerIndex = $this->headerRowIndex($rows);
+            foreach ($this->productRows($tabs) as ['tab' => $tabTitle, 'category' => $categoryName, 'columns' => $columns, 'row' => $row, 'title' => $title, 'link' => $link]) {
+                $summary['tabs'][$tabTitle] ??= 0;
 
-                if ($headerIndex === null) {
+                if ($link === null) {
+                    $summary['skipped']++;
+
                     continue;
                 }
 
-                $columns = $this->columnIndexes($rows[$headerIndex]);
-                $categoryName = $this->categoryName($tabTitle, $rows, $headerIndex);
-                $summary['tabs'][$tabTitle] = 0;
+                if (isset($seenItemIds[$link['item_id']]) || $this->alreadyImported($link['item_id'])) {
+                    $summary['existing']++;
 
-                foreach (array_slice($rows, $headerIndex + 1) as $row) {
-                    $title = $this->cell($row, $columns['name'] ?? null);
-
-                    if ($title === '') {
-                        continue;
-                    }
-
-                    $link = $this->aliExpressLink($row);
-
-                    if ($link === null) {
-                        $summary['skipped']++;
-
-                        continue;
-                    }
-
-                    if (isset($seenItemIds[$link['item_id']]) || $this->alreadyImported($link['item_id'])) {
-                        $summary['existing']++;
-
-                        continue;
-                    }
-
-                    $seenItemIds[$link['item_id']] = true;
-
-                    $category = $this->category($categoryName, $dryRun);
-                    $subcategory = $this->subcategory($category, $categoryName, $this->cell($row, $columns['subcategory'] ?? null), $dryRun);
-
-                    if (! $dryRun) {
-                        $createdIds[] = $this->createDraft($tabTitle, $row, $columns, $title, $link, $category, $subcategory)->id;
-                    }
-
-                    $summary['created']++;
-                    $summary['tabs'][$tabTitle]++;
+                    continue;
                 }
+
+                $seenItemIds[$link['item_id']] = true;
+
+                $category = $this->category($categoryName, $dryRun);
+                $subcategory = $this->subcategory($category, $categoryName, $this->cell($row, $columns['subcategory'] ?? null), $dryRun);
+
+                if (! $dryRun) {
+                    $createdIds[] = $this->createDraft($tabTitle, $row, $columns, $title, $link, $category, $subcategory)->id;
+                }
+
+                $summary['created']++;
+                $summary['tabs'][$tabTitle]++;
             }
         });
 
@@ -148,6 +120,83 @@ class ProductCatalogSheetImporter
         }
 
         return $summary + ['new_categories' => array_keys($this->newCategoryLabels)];
+    }
+
+    /**
+     * The AliExpress item ID of every product row in the sheet — what
+     * ProductCatalogSheetDeleter matches products against.
+     *
+     * @return array<int, string>
+     *
+     * @throws RuntimeException with an admin-readable reason when the sheet can't be read
+     */
+    public function aliExpressItemIds(string $urlOrId): array
+    {
+        $itemIds = [];
+
+        foreach ($this->productRows($this->readCatalog($urlOrId)) as ['link' => $link]) {
+            if ($link !== null) {
+                $itemIds[$link['item_id']] = true;
+            }
+        }
+
+        return array_map('strval', array_keys($itemIds));
+    }
+
+    /**
+     * @return array<string, array<int, array<int, string>>>
+     *
+     * @throws RuntimeException
+     */
+    private function readCatalog(string $urlOrId): array
+    {
+        $spreadsheetId = self::spreadsheetIdFrom($urlOrId);
+
+        if ($spreadsheetId === null) {
+            throw new RuntimeException('That doesn\'t look like a Google Sheets link.');
+        }
+
+        if (! $this->sheets->canReadSpreadsheets()) {
+            throw new RuntimeException('Google Sheets isn\'t configured yet — add the service account under Super Admin > Gateway Settings first.');
+        }
+
+        return $this->readTabs($spreadsheetId);
+    }
+
+    /**
+     * Every row that names a product, on every tab that has a "Product
+     * Name" header row; `link` is null when the row has no AliExpress link.
+     *
+     * @param  array<string, array<int, array<int, string>>>  $tabs
+     * @return \Generator<int, array{tab: string, category: string, columns: array<string, int>, row: array<int, string>, title: string, link: array{item_id: string, url: string}|null}>
+     */
+    private function productRows(array $tabs): \Generator
+    {
+        foreach ($tabs as $tabTitle => $rows) {
+            $headerIndex = $this->headerRowIndex($rows);
+
+            if ($headerIndex === null) {
+                continue;
+            }
+
+            $columns = $this->columnIndexes($rows[$headerIndex]);
+            $categoryName = $this->categoryName($tabTitle, $rows, $headerIndex);
+
+            foreach (array_slice($rows, $headerIndex + 1) as $row) {
+                $title = $this->cell($row, $columns['name'] ?? null);
+
+                if ($title !== '') {
+                    yield [
+                        'tab' => $tabTitle,
+                        'category' => $categoryName,
+                        'columns' => $columns,
+                        'row' => $row,
+                        'title' => $title,
+                        'link' => $this->aliExpressLink($row),
+                    ];
+                }
+            }
+        }
     }
 
     /**

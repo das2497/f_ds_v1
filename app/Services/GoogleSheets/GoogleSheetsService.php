@@ -176,6 +176,22 @@ class GoogleSheetsService
     }
 
     /**
+     * @param  array<int, int>  $productIds
+     */
+    public function bulkDeleteProducts(array $productIds): void
+    {
+        $this->bulkDeleteRows(self::PRODUCTS_SHEET, $productIds);
+    }
+
+    /**
+     * @param  array<int, int>  $variantIds
+     */
+    public function bulkDeleteVariants(array $variantIds): void
+    {
+        $this->bulkDeleteRows(self::VARIANTS_SHEET, $variantIds);
+    }
+
+    /**
      * Rebuilds the hidden "Categories" lookup tab from every
      * Category/Subcategory in the DB, and points the Products sheet's
      * Category/Subcategory columns at it as a dropdown (Data Validation)
@@ -335,6 +351,47 @@ class GoogleSheetsService
         // Every row below the deleted one just shifted up by one — the
         // cached positions are no longer trustworthy, so drop them rather
         // than risk writing to the wrong row later in this same instance.
+        unset($this->rowIndex[$sheet]);
+    }
+
+    /**
+     * Removes many rows in a few batchUpdate calls instead of one call
+     * per row. Rows go bottom-first, so each deletion leaves the row
+     * numbers of the ones still waiting (in this or a later chunk) intact.
+     *
+     * @param  array<int, int>  $ids
+     */
+    private function bulkDeleteRows(string $sheet, array $ids): void
+    {
+        $sheetId = $this->sheetId($sheet);
+
+        if ($sheetId === null || $ids === []) {
+            return;
+        }
+
+        $index = $this->rowIndex($sheet);
+        $rows = collect($ids)
+            ->map(fn (int $id) => $index[(string) $id] ?? null)
+            ->filter()
+            ->unique()
+            ->sortDesc()
+            ->values();
+
+        foreach ($rows->chunk(self::BULK_CHUNK_SIZE) as $chunk) {
+            $this->http()->post($this->url(':batchUpdate'), [
+                'requests' => $chunk->map(fn (int $row) => [
+                    'deleteDimension' => [
+                        'range' => [
+                            'sheetId' => $sheetId,
+                            'dimension' => 'ROWS',
+                            'startIndex' => $row - 1,
+                            'endIndex' => $row,
+                        ],
+                    ],
+                ])->values()->all(),
+            ]);
+        }
+
         unset($this->rowIndex[$sheet]);
     }
 

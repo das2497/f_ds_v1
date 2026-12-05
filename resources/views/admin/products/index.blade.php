@@ -8,6 +8,33 @@
     @error('is_active')
         <div class="alert alert-danger">{{ $message }}</div>
     @enderror
+    @if ($preview = session('sheetDeletePreview'))
+        @php
+            $deleteCount = $preview['inactive'] + ($preview['include_active'] ? $preview['active'] : 0);
+        @endphp
+        <div class="alert alert-warning">
+            @if ($preview['changed'])
+                <div class="fw-semibold mb-1">The sheet changed since the last check — nothing was deleted. Review the new numbers below.</div>
+            @endif
+            <div>This sheet's import created <strong>{{ $preview['inactive'] }}</strong> inactive and <strong>{{ $preview['active'] }}</strong> active products still in the store.</div>
+            @if (! $preview['include_active'] && $preview['active'] > 0)
+                <div class="small">The {{ $preview['active'] }} active ones will be kept — tick "Also delete active products" to include them.</div>
+            @endif
+            @if ($deleteCount > 0)
+                <form action="{{ route('admin.products.delete-sheet') }}" method="POST" class="d-flex gap-2 mt-2" onsubmit="return confirm('Permanently delete {{ $deleteCount }} products? This cannot be undone.');">
+                    @csrf
+                    @method('DELETE')
+                    <input type="hidden" name="sheet_url" value="{{ $preview['sheet_url'] }}">
+                    <input type="hidden" name="include_active" value="{{ $preview['include_active'] ? 1 : 0 }}">
+                    <input type="hidden" name="expected_count" value="{{ $deleteCount }}">
+                    <button type="submit" class="btn btn-danger btn-sm">Delete {{ $deleteCount }} products</button>
+                    <a href="{{ route('admin.products', ['origin' => 'aliexpress']) }}" class="btn btn-outline-secondary btn-sm">Cancel</a>
+                </form>
+            @else
+                <div class="small mt-1">Nothing to delete.</div>
+            @endif
+        </div>
+    @endif
 
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <form method="GET" class="d-flex gap-2">
@@ -24,6 +51,7 @@
         <div class="d-flex gap-2">
             @if (auth()->user()->hasAnyRole(['admin', 'super-admin']))
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#importSheetModal"><i class="bi bi-file-earmark-spreadsheet"></i> Import from Google Sheet</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#deleteSheetModal"><i class="bi bi-file-earmark-x"></i> Delete from Google Sheet</button>
             @endif
             <a href="{{ route('admin.products.create-manual') }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Add Manually</a>
             <a href="{{ route('admin.products-selected') }}" class="btn btn-accent btn-sm"><i class="bi bi-plus-lg"></i> Source New Product</a>
@@ -138,6 +166,31 @@
                     </div>
                     <div class="modal-footer">
                         <button type="submit" class="btn btn-accent">Import</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="modal fade" id="deleteSheetModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog">
+                <form action="{{ route('admin.products.delete-sheet.preview') }}" method="POST" class="modal-content" onsubmit="this.querySelector('[type=submit]').disabled = true; this.querySelector('[type=submit]').textContent = 'Checking…';">
+                    @csrf
+                    <div class="modal-header">
+                        <h5 class="modal-title">Delete from Google Sheet</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted-slate">Finds the products that importing this sheet created (matched by each row's AliExpress link) and shows how many there are — <strong>nothing is deleted until you confirm</strong> on the next screen. Products added any other way, such as with the Chrome extension, are never touched, and the sheet itself isn't changed.</p>
+                        <p class="small text-muted-slate">To delete only some products, use a sheet that contains just those rows. Importing the same sheet again later brings deleted products back as drafts.</p>
+                        <label class="form-label small" for="deleteSheetUrl">Google Sheet link</label>
+                        <input type="url" name="sheet_url" id="deleteSheetUrl" class="form-control mb-3" placeholder="https://docs.google.com/spreadsheets/d/…" required>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="include_active" value="1" id="deleteSheetIncludeActive">
+                            <label class="form-check-label small" for="deleteSheetIncludeActive">Also delete active products (on sale right now)</label>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="submit" class="btn btn-danger">Check</button>
                     </div>
                 </form>
             </div>
