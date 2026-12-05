@@ -63,7 +63,7 @@ class ProductSheetDeleteController extends Controller
 
         AuditLog::record('Products Deleted via Google Sheet', "{$deleted} products imported from {$validated['sheet_url']}".($includeActive ? ' (including active ones)' : ' (inactive only)'));
 
-        return redirect()->route('admin.products', ['origin' => 'aliexpress'])
+        return redirect()->route('admin.products')
             ->with('status', "Deleted {$deleted} products imported from the Google Sheet. Importing the same sheet again will bring them back as drafts.");
     }
 
@@ -72,7 +72,7 @@ class ProductSheetDeleteController extends Controller
      */
     private function showPreview(string $sheetUrl, bool $includeActive, array $matches, bool $changed = false): RedirectResponse
     {
-        return redirect()->route('admin.products', ['origin' => 'aliexpress'])->with('sheetDeletePreview', [
+        return redirect()->route('admin.products')->with('sheetDeletePreview', [
             'sheet_url' => $sheetUrl,
             'include_active' => $includeActive,
             'inactive' => count($matches['inactive']),

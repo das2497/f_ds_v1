@@ -213,7 +213,7 @@ class ProductCatalogSheetDeleteTest extends TestCase
 
         $this->actingAs($admin)
             ->post(route('admin.products.delete-sheet.preview'), ['sheet_url' => self::SHEET_URL])
-            ->assertRedirect(route('admin.products', ['origin' => 'aliexpress']))
+            ->assertRedirect(route('admin.products'))
             ->assertSessionHas('sheetDeletePreview', fn ($preview) => $preview['inactive'] === 2 && $preview['active'] === 1 && ! $preview['changed']);
 
         $this->assertSame(3, Product::count());

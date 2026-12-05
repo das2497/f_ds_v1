@@ -48,7 +48,7 @@ class ProductCatalogSheetImportTest extends TestCase
                 [],
                 ['Product ID (SKU)', 'Product Name', 'Subcategory', 'Product Category', 'Marketplace  Product Link ', 'Product Link Dropship Site', 'Average Retail  Price (USD)', 'Retail High Price (USD)', 'Retail Low Price (USD)', 'Status', 'Category Check', '', 'Subcategory'],
                 ['PRD-01', 'Plush Dog Bed', 'Dog Supplies', 'Dog Beds', '', 'https://www.aliexpress.us/item/3256811621494051.html?spm=a2g0o.productlist&pdp_npi=6', '$58.45', '$185.86', '$43.36', '', 'OK', '', 'Product Category 1'],
-                ['PRD-02', 'Slow Feeder Bowl', 'Dog Supplies', 'Dog Bowls & Feeders', '', 'https://www.cjdropshipping.com/product/slow-feeder-p-123.html', '$8.96'],
+                ['PRD-02', 'Slow Feeder Bowl', 'Dog Supplies', 'Dog Bowls & Feeders', '', 'https://www.temu.com/slow-feeder-g-601099.html', '$8.96'],
                 ['PRD-03', 'Cat Tree', 'Cat Supplies', 'Cat Trees & Condos', '', 'https://www.aliexpress.com/item/1005001234567.html', '', '', '$20.10'],
                 ['', '', '', '', '', '', '', '', '', '', '', '', 'Dog Toys'],
             ],
@@ -88,7 +88,7 @@ class ProductCatalogSheetImportTest extends TestCase
         $exitCode = Artisan::call('products:import-sheet', ['sheet' => self::SHEET_URL]);
 
         $this->assertSame(0, $exitCode);
-        $this->assertStringContainsString('Imported 3 draft products; 1 already imported; 1 rows skipped', Artisan::output());
+        $this->assertStringContainsString('Imported 3 draft products (3 AliExpress, 0 CJ); 1 already imported; 1 rows skipped', Artisan::output());
         $this->assertSame(3, Product::count());
 
         $dogBed = Product::where('title', 'Plush Dog Bed')->firstOrFail();
@@ -146,7 +146,7 @@ class ProductCatalogSheetImportTest extends TestCase
         Artisan::call('products:import-sheet', ['sheet' => self::SHEET_URL]);
 
         $this->assertSame(3, Product::count());
-        $this->assertStringContainsString('Imported 0 draft products; 4 already imported', Artisan::output());
+        $this->assertStringContainsString('Imported 0 draft products (0 AliExpress, 0 CJ); 4 already imported', Artisan::output());
     }
 
     public function test_a_dry_run_saves_nothing(): void
@@ -197,7 +197,7 @@ class ProductCatalogSheetImportTest extends TestCase
         $this->actingAs($admin)
             ->post(route('admin.products.import-sheet'), ['sheet_url' => self::SHEET_URL])
             ->assertRedirect(route('admin.products', ['origin' => 'aliexpress']))
-            ->assertSessionHas('status', fn ($status) => str_contains($status, 'Imported 3 draft AliExpress products'));
+            ->assertSessionHas('status', fn ($status) => str_contains($status, 'Imported 3 draft products (inactive) — 3 AliExpress'));
 
         $this->assertSame(3, Product::count());
         $this->assertDatabaseHas('audit_logs', ['action' => 'Products Imported from Google Sheet']);

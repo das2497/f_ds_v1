@@ -28,7 +28,7 @@
                     <input type="hidden" name="include_active" value="{{ $preview['include_active'] ? 1 : 0 }}">
                     <input type="hidden" name="expected_count" value="{{ $deleteCount }}">
                     <button type="submit" class="btn btn-danger btn-sm">Delete {{ $deleteCount }} products</button>
-                    <a href="{{ route('admin.products', ['origin' => 'aliexpress']) }}" class="btn btn-outline-secondary btn-sm">Cancel</a>
+                    <a href="{{ route('admin.products') }}" class="btn btn-outline-secondary btn-sm">Cancel</a>
                 </form>
             @else
                 <div class="small mt-1">Nothing to delete.</div>
@@ -159,7 +159,11 @@
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
-                        <p class="small text-muted-slate">Every row with an AliExpress link becomes an <strong>inactive draft</strong> product, filed under a category named after its tab and its "Subcategory" column (created inactive if they don't exist yet). Photos and variants come later — open each draft and use "Fetch from AliExpress". Rows already imported are skipped, so it's safe to run again after adding rows.</p>
+                        <p class="small text-muted-slate">Every row with an AliExpress or CJ Dropshipping link becomes an <strong>inactive draft</strong> product, filed under a category named after its tab and its "Subcategory" column (created inactive if they don't exist yet). Rows already imported are skipped, so it's safe to run again after adding rows.</p>
+                        <ul class="small text-muted-slate ps-3">
+                            <li><strong>AliExpress:</strong> open each draft and use "Fetch from AliExpress" (Chrome extension) to add photos and variants.</li>
+                            <li><strong>CJ:</strong> photos, description and the variant list are fetched from CJ during the import — open each draft and tick the variants to sell under "Add More Variants". CJ allows about one request a second, so a few hundred CJ rows take a few minutes.</li>
+                        </ul>
                         <p class="small text-muted-slate">The sheet must be shared (Viewer) with the Google service account set up under Gateway Settings.</p>
                         <label class="form-label small" for="importSheetUrl">Google Sheet link</label>
                         <input type="url" name="sheet_url" id="importSheetUrl" class="form-control" placeholder="https://docs.google.com/spreadsheets/d/…" value="{{ old('sheet_url') }}" required>
@@ -180,7 +184,7 @@
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
-                        <p class="small text-muted-slate">Finds the products that importing this sheet created (matched by each row's AliExpress link) and shows how many there are — <strong>nothing is deleted until you confirm</strong> on the next screen. Products added any other way, such as with the Chrome extension, are never touched, and the sheet itself isn't changed.</p>
+                        <p class="small text-muted-slate">Finds the products that importing this sheet created (matched by each row's AliExpress or CJ link) and shows how many there are — <strong>nothing is deleted until you confirm</strong> on the next screen. Products added any other way, such as with the Chrome extension or from CJ Research, are never touched, and the sheet itself isn't changed.</p>
                         <p class="small text-muted-slate">To delete only some products, use a sheet that contains just those rows. Importing the same sheet again later brings deleted products back as drafts.</p>
                         <label class="form-label small" for="deleteSheetUrl">Google Sheet link</label>
                         <input type="url" name="sheet_url" id="deleteSheetUrl" class="form-control mb-3" placeholder="https://docs.google.com/spreadsheets/d/…" required>

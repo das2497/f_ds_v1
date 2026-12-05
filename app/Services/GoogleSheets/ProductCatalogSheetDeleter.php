@@ -11,9 +11,10 @@ use RuntimeException;
 
 /**
  * The reverse of ProductCatalogSheetImporter: finds the products that a
- * catalog sheet's rows created, by AliExpress item ID, and deletes them.
- * Only products the sheet import itself created are ever matched — an
- * item also imported through the Chrome extension is left alone.
+ * catalog sheet's rows created, by AliExpress or CJ item ID, and deletes
+ * them. Only products the sheet import itself created are ever matched —
+ * an item also imported through the Chrome extension or published from
+ * CJ Research is left alone.
  *
  * Candidates are kept (marked discarded), so running the import again
  * brings the same rows back as fresh drafts.
@@ -37,18 +38,20 @@ class ProductCatalogSheetDeleter
     {
         $matches = ['inactive' => [], 'active' => []];
 
-        foreach (array_chunk($this->importer->aliExpressItemIds($urlOrId), self::ID_CHUNK_SIZE) as $itemIds) {
-            Product::query()
-                ->where('source_vendor', 'aliexpress')
-                ->whereHas('vendorProductCandidate', fn ($query) => $query
-                    ->where('vendor', 'aliexpress')
-                    ->whereIn('vendor_external_id', $itemIds)
-                    ->where('raw_payload->source', 'google_sheet')
-                )
-                ->get(['id', 'is_active'])
-                ->each(function (Product $product) use (&$matches) {
-                    $matches[$product->is_active ? 'active' : 'inactive'][] = $product->id;
-                });
+        foreach ($this->importer->vendorItemIds($urlOrId) as $vendor => $vendorItemIds) {
+            foreach (array_chunk($vendorItemIds, self::ID_CHUNK_SIZE) as $itemIds) {
+                Product::query()
+                    ->where('source_vendor', $vendor)
+                    ->whereHas('vendorProductCandidate', fn ($query) => $query
+                        ->where('vendor', $vendor)
+                        ->whereIn('vendor_external_id', $itemIds)
+                        ->where('raw_payload->source', 'google_sheet')
+                    )
+                    ->get(['id', 'is_active'])
+                    ->each(function (Product $product) use (&$matches) {
+                        $matches[$product->is_active ? 'active' : 'inactive'][] = $product->id;
+                    });
+            }
         }
 
         return $matches;

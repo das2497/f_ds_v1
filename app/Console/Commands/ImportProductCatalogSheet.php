@@ -12,7 +12,7 @@ class ImportProductCatalogSheet extends Command
                             {sheet : Google Sheets link or spreadsheet ID}
                             {--dry-run : Show what would be imported without saving anything}';
 
-    protected $description = 'Create inactive draft products for every AliExpress-linked row of a product catalog Google Sheet.';
+    protected $description = 'Create inactive draft products for every AliExpress- or CJ-linked row of a product catalog Google Sheet.';
 
     public function handle(ProductCatalogSheetImporter $importer): int
     {
@@ -35,7 +35,14 @@ class ImportProductCatalogSheet extends Command
         }
 
         $this->info(($dryRun ? '[Dry run] Would import ' : 'Imported ')
-            ."{$result['created']} draft products; {$result['existing']} already imported; {$result['skipped']} rows skipped (no AliExpress link).");
+            ."{$result['created']} draft products ({$result['created_by_vendor']['aliexpress']} AliExpress, {$result['created_by_vendor']['cj']} CJ); "
+            ."{$result['existing']} already imported; {$result['skipped']} rows skipped (no AliExpress or CJ link).");
+
+        if ($result['cj_unfetched'] > 0) {
+            $this->warn("{$result['cj_unfetched']} CJ products have no photos or variants yet — "
+                .($result['cj_configured'] ? 'CJ Dropshipping couldn\'t be reached' : 'CJ Dropshipping isn\'t connected (Gateway Settings)')
+                .'. Run the import again to retry them.');
+        }
 
         return self::SUCCESS;
     }

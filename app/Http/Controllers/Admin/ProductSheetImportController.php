@@ -32,7 +32,14 @@ class ProductSheetImportController extends Controller
             return back()->withErrors(['sheet_url' => $e->getMessage()])->withInput();
         }
 
-        $message = "Imported {$result['created']} draft AliExpress products (inactive); {$result['existing']} were already imported, {$result['skipped']} rows had no AliExpress link.";
+        $message = "Imported {$result['created']} draft products (inactive)".self::vendorBreakdown($result['created_by_vendor'])
+            ."; {$result['existing']} were already imported, {$result['skipped']} rows had no AliExpress or CJ link.";
+
+        if ($result['cj_unfetched'] > 0) {
+            $message .= " {$result['cj_unfetched']} CJ products have no photos or variants yet because "
+                .($result['cj_configured'] ? 'CJ Dropshipping couldn\'t be reached' : 'CJ Dropshipping isn\'t connected under Super Admin > Gateway Settings')
+                .' — import the same sheet again to retry them.';
+        }
 
         if ($result['new_categories'] !== []) {
             $message .= ' New inactive categories: '.count($result['new_categories']).' — activate them under Categories when ready.';
@@ -40,6 +47,22 @@ class ProductSheetImportController extends Controller
 
         AuditLog::record('Products Imported from Google Sheet', $message);
 
-        return redirect()->route('admin.products', ['origin' => 'aliexpress'])->with('status', $message);
+        // Lands on the vendor filter when the sheet held only one vendor.
+        $vendors = array_keys(array_filter($result['created_by_vendor']));
+
+        return redirect()->route('admin.products', count($vendors) === 1 ? ['origin' => $vendors[0]] : [])->with('status', $message);
+    }
+
+    /**
+     * @param  array{aliexpress: int, cj: int}  $createdByVendor
+     */
+    private static function vendorBreakdown(array $createdByVendor): string
+    {
+        $parts = array_filter([
+            $createdByVendor['aliexpress'] ? "{$createdByVendor['aliexpress']} AliExpress" : null,
+            $createdByVendor['cj'] ? "{$createdByVendor['cj']} CJ" : null,
+        ]);
+
+        return $parts !== [] ? ' — '.implode(', ', $parts) : '';
     }
 }

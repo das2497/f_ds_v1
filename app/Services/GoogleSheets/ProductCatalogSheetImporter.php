@@ -2,10 +2,13 @@
 
 namespace App\Services\GoogleSheets;
 
+use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Subcategory;
 use App\Models\VendorProductCandidate;
+use App\Services\Html\DescriptionSanitizer;
+use App\Services\Vendor\CJService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
@@ -15,21 +18,34 @@ use RuntimeException;
 
 /**
  * Turns a product-research spreadsheet (one tab per shop category, each
- * with a "Product Name" header row and an AliExpress link somewhere in
- * the row) into inactive draft Products with no photos or variants yet —
- * those come afterwards from the edit page's "Fetch from AliExpress"
- * button, which needs the Chrome extension to actually render the page.
+ * with a "Product Name" header row and an AliExpress or CJ Dropshipping
+ * link somewhere in the row) into inactive draft Products.
+ *
+ * AliExpress drafts start with no photos or variants — those come
+ * afterwards from the edit page's "Fetch from AliExpress" button, which
+ * needs the Chrome extension to actually render the page. CJ has an API,
+ * so CJ drafts get their photos, description and variant list straight
+ * away; the admin then ticks the variants to sell under "Add More
+ * Variants" on the edit page. A CJ row whose fetch fails is still created
+ * and is fetched again the next time the same sheet is imported.
  *
  * Column positions differ from tab to tab, so headers are matched by
- * name and the AliExpress link is taken from whichever cell holds one.
- * Rows are keyed by AliExpress item ID through VendorProductCandidate —
- * the same key the extension's one-click import uses — so re-running an
- * import, or importing the same item from the extension, never creates a
+ * name and the link is taken from whichever cell holds one. Rows are
+ * keyed by vendor item ID through VendorProductCandidate — the same key
+ * the extension's one-click import and CJ Research use — so re-running an
+ * import, or importing the same item another way, never creates a
  * duplicate.
  */
 class ProductCatalogSheetImporter
 {
     private const ALIEXPRESS_LINK_PATTERN = '~https?://((?:[a-z0-9-]+\.)*aliexpress\.(?:com|us))/item/(\d+)\.html~i';
+
+    /**
+     * CJ product pages end in "-p-{pid}.html", where the pid is either a
+     * long number or (for older listings) a UUID — the greedy slug match
+     * takes the last "-p-", so a slug containing "-p-" itself still works.
+     */
+    private const CJ_LINK_PATTERN = '~https?://((?:www\.)?cjdropshipping\.com)/product/([^\s"?#]*)-p-([A-Za-z0-9-]+)\.html~i';
 
     /** @var array<string, string> row field => regex its normalized header label must match */
     private const HEADER_PATTERNS = [
@@ -39,6 +55,7 @@ class ProductCatalogSheetImporter
         'average_price' => '/^average retail/',
         'low_price' => '/^retail low/',
         'high_price' => '/^retail high/',
+        'cost' => '/^price \(usd\)$/',
     ];
 
     /** @var array<string, Category|null> lowercased name => category (null = would be created, dry run) */
@@ -50,7 +67,13 @@ class ProductCatalogSheetImporter
     /** @var array<string, true> "Category" or "Category › Subcategory" labels that didn't exist yet */
     private array $newCategoryLabels = [];
 
-    public function __construct(private readonly GoogleSheetsService $sheets) {}
+    /** Number of CJ rows (new or retried) left without CJ details after this import. */
+    private int $cjUnfetched = 0;
+
+    public function __construct(
+        private readonly GoogleSheetsService $sheets,
+        private readonly CJService $cj,
+    ) {}
 
     public static function spreadsheetIdFrom(string $urlOrId): ?string
     {
@@ -64,7 +87,11 @@ class ProductCatalogSheetImporter
     }
 
     /**
-     * @return array{created: int, existing: int, skipped: int, tabs: array<string, int>, new_categories: array<int, string>}
+     * `cj_unfetched` counts CJ drafts still missing their photos and
+     * variants (CJ unreachable or not connected) — importing the same
+     * sheet again retries them.
+     *
+     * @return array{created: int, created_by_vendor: array{aliexpress: int, cj: int}, existing: int, skipped: int, tabs: array<string, int>, new_categories: array<int, string>, cj_unfetched: int, cj_configured: bool}
      *
      * @throws RuntimeException with an admin-readable reason when the sheet can't be read
      */
@@ -75,8 +102,10 @@ class ProductCatalogSheetImporter
         $this->categoryCache = [];
         $this->subcategoryCache = [];
         $this->newCategoryLabels = [];
+        $this->cjUnfetched = 0;
 
-        $summary = ['created' => 0, 'existing' => 0, 'skipped' => 0, 'tabs' => []];
+        $summary = ['created' => 0, 'created_by_vendor' => ['aliexpress' => 0, 'cj' => 0], 'existing' => 0, 'skipped' => 0, 'tabs' => []];
+        /** @var array<int, int> new drafts plus CJ drafts filled in on retry — pushed to the sync Sheet together */
         $createdIds = [];
 
         // Observers would push every new row/category to the app's own
@@ -95,13 +124,25 @@ class ProductCatalogSheetImporter
                     continue;
                 }
 
-                if (isset($seenItemIds[$link['item_id']]) || $this->alreadyImported($link['item_id'])) {
+                $key = "{$link['vendor']}:{$link['item_id']}";
+
+                if (isset($seenItemIds[$key])) {
                     $summary['existing']++;
 
                     continue;
                 }
 
-                $seenItemIds[$link['item_id']] = true;
+                $seenItemIds[$key] = true;
+
+                if ($existing = $this->existingProduct($link)) {
+                    if (! $dryRun && $this->retryCjFetch($existing, $link)) {
+                        $createdIds[] = $existing->id;
+                    }
+
+                    $summary['existing']++;
+
+                    continue;
+                }
 
                 $category = $this->category($categoryName, $dryRun);
                 $subcategory = $this->subcategory($category, $categoryName, $this->cell($row, $columns['subcategory'] ?? null), $dryRun);
@@ -111,6 +152,7 @@ class ProductCatalogSheetImporter
                 }
 
                 $summary['created']++;
+                $summary['created_by_vendor'][$link['vendor']]++;
                 $summary['tabs'][$tabTitle]++;
             }
         });
@@ -119,28 +161,32 @@ class ProductCatalogSheetImporter
             $this->pushToSyncSheet($createdIds);
         }
 
-        return $summary + ['new_categories' => array_keys($this->newCategoryLabels)];
+        return $summary + [
+            'new_categories' => array_keys($this->newCategoryLabels),
+            'cj_unfetched' => $this->cjUnfetched,
+            'cj_configured' => $this->cj->configured(),
+        ];
     }
 
     /**
-     * The AliExpress item ID of every product row in the sheet — what
-     * ProductCatalogSheetDeleter matches products against.
+     * The vendor item ID of every product row in the sheet, per vendor —
+     * what ProductCatalogSheetDeleter matches products against.
      *
-     * @return array<int, string>
+     * @return array{aliexpress: array<int, string>, cj: array<int, string>}
      *
      * @throws RuntimeException with an admin-readable reason when the sheet can't be read
      */
-    public function aliExpressItemIds(string $urlOrId): array
+    public function vendorItemIds(string $urlOrId): array
     {
-        $itemIds = [];
+        $itemIds = ['aliexpress' => [], 'cj' => []];
 
         foreach ($this->productRows($this->readCatalog($urlOrId)) as ['link' => $link]) {
             if ($link !== null) {
-                $itemIds[$link['item_id']] = true;
+                $itemIds[$link['vendor']][$link['item_id']] = true;
             }
         }
 
-        return array_map('strval', array_keys($itemIds));
+        return array_map(fn ($ids) => array_map('strval', array_keys($ids)), $itemIds);
     }
 
     /**
@@ -165,10 +211,11 @@ class ProductCatalogSheetImporter
 
     /**
      * Every row that names a product, on every tab that has a "Product
-     * Name" header row; `link` is null when the row has no AliExpress link.
+     * Name" header row; `link` is null when the row has no AliExpress or
+     * CJ link.
      *
      * @param  array<string, array<int, array<int, string>>>  $tabs
-     * @return \Generator<int, array{tab: string, category: string, columns: array<string, int>, row: array<int, string>, title: string, link: array{item_id: string, url: string}|null}>
+     * @return \Generator<int, array{tab: string, category: string, columns: array<string, int>, row: array<int, string>, title: string, link: array{vendor: string, item_id: string, url: string}|null}>
      */
     private function productRows(array $tabs): \Generator
     {
@@ -192,7 +239,7 @@ class ProductCatalogSheetImporter
                         'columns' => $columns,
                         'row' => $row,
                         'title' => $title,
-                        'link' => $this->aliExpressLink($row),
+                        'link' => $this->vendorLink($row),
                     ];
                 }
             }
@@ -286,28 +333,37 @@ class ProductCatalogSheetImporter
     }
 
     /**
+     * The first AliExpress or CJ link in the row. Tracking and warehouse
+     * query strings are dropped — the item ID is all the page needs.
+     *
      * @param  array<int, string>  $row
-     * @return array{item_id: string, url: string}|null
+     * @return array{vendor: string, item_id: string, url: string}|null
      */
-    private function aliExpressLink(array $row): ?array
+    private function vendorLink(array $row): ?array
     {
         foreach ($row as $cell) {
             if (preg_match(self::ALIEXPRESS_LINK_PATTERN, $cell, $matches)) {
-                // The tracking query string is dropped — the item ID is
-                // all the page (and the extension) needs.
-                return ['item_id' => $matches[2], 'url' => "https://{$matches[1]}/item/{$matches[2]}.html"];
+                return ['vendor' => 'aliexpress', 'item_id' => $matches[2], 'url' => "https://{$matches[1]}/item/{$matches[2]}.html"];
+            }
+
+            if (preg_match(self::CJ_LINK_PATTERN, $cell, $matches)) {
+                return ['vendor' => 'cj', 'item_id' => $matches[3], 'url' => "https://{$matches[1]}/product/{$matches[2]}-p-{$matches[3]}.html"];
             }
         }
 
         return null;
     }
 
-    private function alreadyImported(string $itemId): bool
+    /**
+     * @param  array{vendor: string, item_id: string, url: string}  $link
+     */
+    private function existingProduct(array $link): ?Product
     {
-        return Product::whereHas('vendorProductCandidate', fn ($query) => $query
-            ->where('vendor', 'aliexpress')
-            ->where('vendor_external_id', $itemId)
-        )->exists();
+        return Product::with('vendorProductCandidate')
+            ->whereHas('vendorProductCandidate', fn ($query) => $query
+                ->where('vendor', $link['vendor'])
+                ->where('vendor_external_id', $link['item_id'])
+            )->first();
     }
 
     /**
@@ -367,42 +423,176 @@ class ProductCatalogSheetImporter
     /**
      * @param  array<int, string>  $row
      * @param  array<string, int>  $columns
-     * @param  array{item_id: string, url: string}  $link
+     * @param  array{vendor: string, item_id: string, url: string}  $link
      */
     private function createDraft(string $tabTitle, array $row, array $columns, string $title, array $link, ?Category $category, ?Subcategory $subcategory): Product
     {
         $title = Str::limit($title, 255, '');
+        $sheetMarker = ['source' => 'google_sheet', 'tab' => $tabTitle, 'row' => $row];
+        $categoryHint = Str::limit($this->cell($row, $columns['product_category'] ?? null), 255, '') ?: null;
+        $cjDetails = $link['vendor'] === 'cj' ? $this->fetchCjDetails($link['item_id']) : null;
 
-        return DB::transaction(function () use ($tabTitle, $row, $columns, $title, $link, $category, $subcategory) {
-            $candidate = VendorProductCandidate::firstOrCreate(
-                ['vendor' => 'aliexpress', 'vendor_external_id' => $link['item_id']],
-                [
-                    'raw_payload' => ['source' => 'google_sheet', 'tab' => $tabTitle, 'row' => $row],
-                    'title' => $title,
-                    'base_cost' => 0,
-                    'category_hint' => Str::limit($this->cell($row, $columns['product_category'] ?? null), 255, '') ?: null,
-                    'variant_count' => 0,
-                    'status' => 'listed',
-                ]
-            );
-            $candidate->update(['status' => 'listed']);
+        return DB::transaction(function () use ($row, $columns, $title, $link, $category, $subcategory, $sheetMarker, $categoryHint, $cjDetails) {
+            if ($link['vendor'] === 'cj') {
+                // updateOrCreate (not firstOrCreate): a CJ Research pick
+                // that was never published gets the sheet marker too, so
+                // "Delete from Google Sheet" can find the product it backs.
+                $candidate = VendorProductCandidate::updateOrCreate(
+                    ['vendor' => 'cj', 'vendor_external_id' => $link['item_id']],
+                    $this->cjCandidateAttributes($title, $categoryHint, $sheetMarker, $cjDetails, $this->sheetCost($row, $columns)),
+                );
+            } else {
+                $candidate = VendorProductCandidate::firstOrCreate(
+                    ['vendor' => 'aliexpress', 'vendor_external_id' => $link['item_id']],
+                    [
+                        'raw_payload' => $sheetMarker,
+                        'title' => $title,
+                        'base_cost' => 0,
+                        'category_hint' => $categoryHint,
+                        'variant_count' => 0,
+                        'status' => 'listed',
+                    ]
+                );
+                $candidate->update(['status' => 'listed']);
+            }
 
             return Product::create([
                 'category_id' => $category?->id,
                 'subcategory_id' => $subcategory?->id,
                 'vendor_product_candidate_id' => $candidate->id,
-                'source_vendor' => 'aliexpress',
+                'source_vendor' => $link['vendor'],
                 'source_url' => $link['url'],
                 'title' => $title,
                 'slug' => $this->uniqueSlug(Str::slug(Str::limit($title, 150, '')), fn ($slug) => Product::where('slug', $slug)->exists()),
-                // A placeholder only: the sheet's "average retail" figure is
-                // the AliExpress list price, not a selling price. The edit
-                // page's fetch replaces it with cost + the shop's margin.
-                'price' => $this->placeholderPrice($row, $columns),
-                'images' => [],
+                'description' => DescriptionSanitizer::sanitize($cjDetails['description'] ?? null),
+                'price' => $link['vendor'] === 'cj'
+                    ? $this->cjPrice($cjDetails, $this->sheetCost($row, $columns))
+                    // A placeholder only: the sheet's "average retail"
+                    // figure is the AliExpress list price, not a selling
+                    // price. The edit page's fetch replaces it with cost +
+                    // the shop's margin.
+                    : $this->placeholderPrice($row, $columns),
+                'images' => $cjDetails['image_gallery'] ?? [],
                 'is_active' => false,
             ]);
         });
+    }
+
+    /**
+     * Fills in a CJ draft whose fetch failed on an earlier import. Only
+     * empty fields are filled, so anything the admin already changed on
+     * the edit page stays as it is.
+     *
+     * @param  array{vendor: string, item_id: string, url: string}  $link
+     * @return bool whether the product was filled in
+     */
+    private function retryCjFetch(Product $product, array $link): bool
+    {
+        $candidate = $product->vendorProductCandidate;
+
+        if ($link['vendor'] !== 'cj'
+            || ($candidate->raw_payload['source'] ?? null) !== 'google_sheet'
+            || array_key_exists('variants', $candidate->raw_payload ?? [])) {
+            return false;
+        }
+
+        $cjDetails = $this->fetchCjDetails($link['item_id']);
+
+        if ($cjDetails === null) {
+            return false;
+        }
+
+        $sheetMarker = array_intersect_key($candidate->raw_payload, array_flip(['source', 'tab', 'row']));
+
+        DB::transaction(function () use ($product, $candidate, $cjDetails, $sheetMarker) {
+            $candidate->update($this->cjCandidateAttributes($candidate->title, $candidate->category_hint, $sheetMarker, $cjDetails, (float) $candidate->base_cost));
+
+            $product->update(array_filter([
+                'images' => empty($product->images) ? $cjDetails['image_gallery'] : null,
+                'description' => blank($product->description) ? DescriptionSanitizer::sanitize($cjDetails['description']) : null,
+                'price' => $product->variants()->doesntExist() ? $this->cjPrice($cjDetails, 0) : null,
+            ], fn ($value) => $value !== null));
+        });
+
+        return true;
+    }
+
+    /**
+     * The product as CJService::getProduct returns it, or null (counted
+     * in cjUnfetched) when CJ isn't connected, can't be reached, or has
+     * no variants for that pid.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function fetchCjDetails(string $pid): ?array
+    {
+        if (! $this->cj->configured()) {
+            $this->cjUnfetched++;
+
+            return null;
+        }
+
+        try {
+            $details = $this->cj->getProduct($pid);
+        } catch (\Throwable $e) {
+            Log::warning('Sheet import: CJ product fetch failed.', ['pid' => $pid, 'error' => $e->getMessage()]);
+            $details = null;
+        }
+
+        if (empty($details['variants'])) {
+            $this->cjUnfetched++;
+
+            return null;
+        }
+
+        return $details;
+    }
+
+    /**
+     * Without CJ details the payload is just the sheet marker — no
+     * `variants` key, which is how a later import knows to fetch again.
+     *
+     * @param  array<string, mixed>  $sheetMarker
+     * @param  array<string, mixed>|null  $cjDetails
+     * @return array<string, mixed>
+     */
+    private function cjCandidateAttributes(string $title, ?string $categoryHint, array $sheetMarker, ?array $cjDetails, float $sheetCost): array
+    {
+        return [
+            'raw_payload' => ($cjDetails ?? []) + $sheetMarker,
+            'title' => $title,
+            'base_cost' => $cjDetails['base_cost'] ?? $sheetCost,
+            'preview_image_url' => $cjDetails['preview_image_url'] ?? null,
+            'category_hint' => $categoryHint ?? ($cjDetails['category_hint'] ?? null),
+            'variant_count' => count($cjDetails['variants'] ?? []),
+            'status' => 'listed',
+        ];
+    }
+
+    /**
+     * The cheapest variant's cost plus the shop's margin — the same
+     * starting price the edit page suggests. Falls back to the sheet's
+     * "Price (USD)" column, which on CJ sheets is CJ's cost price.
+     *
+     * @param  array<string, mixed>|null  $cjDetails
+     */
+    private function cjPrice(?array $cjDetails, float $sheetCost): float
+    {
+        $costs = array_filter(array_map(fn ($variant) => (float) ($variant['cost_price'] ?? 0), $cjDetails['variants'] ?? []));
+        $cost = $costs !== [] ? min($costs) : $sheetCost;
+
+        return round($cost * (1 + PricingSettingsController::profitMarginPercent() / 100), 2);
+    }
+
+    /**
+     * @param  array<int, string>  $row
+     * @param  array<string, int>  $columns
+     */
+    private function sheetCost(array $row, array $columns): float
+    {
+        $amount = preg_replace('/[^0-9.]/', '', $this->cell($row, $columns['cost'] ?? null));
+
+        return is_numeric($amount) ? round((float) $amount, 2) : 0;
     }
 
     /**
