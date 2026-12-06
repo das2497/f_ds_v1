@@ -110,7 +110,8 @@
           @endif
         </div>
 
-        <div class="pdp-gallery-main" data-gallery-zoom>
+        <div class="pdp-gallery-main" data-gallery-zoom
+             @if ($images->isNotEmpty()) role="button" tabindex="0" aria-label="View larger image" @endif>
           @if ($images->isNotEmpty())
             <img src="{{ $images->first() }}" alt="{{ $product->title }}" data-gallery-main
                  fetchpriority="high" decoding="async">
@@ -252,12 +253,12 @@
           @else
             Free shipping on orders over ${{ number_format(config('store.free_shipping_threshold'), 0) }}
           @endif
-          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1">Details</a>
+          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1 d-none d-sm-inline">Details</a>
         </li>
         <li>
           <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
           Easy returns
-          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1">See policy</a>
+          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1 d-none d-sm-inline">See policy</a>
         </li>
         <li><i class="bi bi-shield-lock" aria-hidden="true"></i> Secure checkout with Stripe</li>
       </ul>
@@ -399,10 +400,23 @@
       <div class="small fw-semibold text-truncate">{{ $product->title }}</div>
       <div class="product-card__price-current">${{ number_format($defaultPrice, 2) }}</div>
     </div>
-    <button type="submit" form="addToCartForm" class="btn btn-accent" @disabled(! $inStock || ! $defaultVariant)>
-      <i class="bi bi-cart-plus me-1" aria-hidden="true"></i> Add to Cart
+    <button type="submit" form="addToCartForm" class="btn btn-accent pdp-sticky-bar__submit" @disabled(! $inStock || ! $defaultVariant)>
+      <i class="bi bi-cart-plus me-1" aria-hidden="true"></i> <span class="d-none d-sm-inline">Add to </span>Cart
     </button>
   </div>
+</div>
+
+{{-- Tapping (or clicking) the main photo opens it full-screen here — the
+     desktop hover-zoom above has no equivalent on touch devices, so this is
+     how a phone shopper gets a closer look. The page's own viewport meta
+     allows pinch-to-zoom (never disabled site-wide), so once this overlay
+     covers the screen the browser's native pinch/pan handles the actual
+     magnifying — no custom gesture code needed. --}}
+<div class="pdp-lightbox" data-pdp-lightbox aria-hidden="true">
+  <button type="button" class="pdp-lightbox__close" data-pdp-lightbox-close aria-label="Close image viewer">
+    <i class="bi bi-x-lg" aria-hidden="true"></i>
+  </button>
+  <img src="" alt="" data-pdp-lightbox-img>
 </div>
 
 <script>

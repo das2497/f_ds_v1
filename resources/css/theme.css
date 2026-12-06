@@ -750,6 +750,14 @@ body {
      screens — a vertical rail there would crowd out the image itself. */
   .pdp-gallery { flex-direction: column-reverse; }
   .pdp-gallery-thumbs { flex-direction: row; flex-wrap: wrap; overflow-y: visible; overflow-x: auto; max-height: none; }
+
+  /* Caps how much of the first screen the photo can claim on a phone —
+     aspect-ratio alone sizes it from the column's full width, which grows
+     unchecked on a wider/foldable phone (e.g. 480px wide → a 480px-tall
+     square) and pushes price/Add to Cart further down than on a typical
+     375–430px phone. object-fit:contain on the img still letterboxes it
+     cleanly within whatever (now capped) frame height results. */
+  .pdp-gallery-main { max-height: 42vh; }
 }
 
 .pdp-gallery-thumb {
@@ -833,6 +841,14 @@ body {
   font-size: 1rem;
   flex: 0 0 auto;
 }
+@media (max-width: 575.98px) {
+  /* Tighter vertical rhythm, and the "Details" / "See policy" links are
+     hidden (see product-detail.blade.php) — a phone's narrow column wraps
+     the full sentence plus a trailing link onto an ugly third line, and
+     the policy is one tap away from the footer regardless. */
+  .pdp-trust-signals { gap: 0.4rem; }
+  .pdp-trust-signals li { font-size: 0.8rem; }
+}
 
 /* ---------- PDP sticky "Add to Cart" bar ---------- */
 
@@ -847,6 +863,11 @@ body {
   box-shadow: 0 -4px 16px rgba(17, 24, 39, 0.08);
   transform: translateY(100%);
   transition: transform 0.22s ease;
+  /* Clears the home-indicator / gesture bar on notched phones (needs the
+     seo-head viewport meta's viewport-fit=cover for env() to report a
+     non-zero value at all; it's 0 everywhere else, so this is a no-op on
+     other devices rather than adding unwanted bottom space). */
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .pdp-sticky-bar.is-visible { transform: translateY(0); }
 .pdp-sticky-bar__thumb {
@@ -859,6 +880,55 @@ body {
   flex: 0 0 auto;
 }
 .pdp-sticky-bar__info { min-width: 0; }
+.pdp-sticky-bar__submit {
+  /* Unlike .btn-accent's other uses, this button sits in a cramped flex
+     row next to a (long, truncating) product title — without this it was
+     the button itself that gave way, shrinking below its own text's width
+     and wrapping "Add to Cart" onto two lines instead of the title/price
+     column (which already handles overflow via text-truncate) absorbing
+     the squeeze. */
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0.5rem 1rem;
+}
+
+/* ---------- PDP full-screen image viewer (tap/click to open) ---------- */
+
+.pdp-lightbox {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(15, 23, 42, 0.92);
+  align-items: center;
+  justify-content: center;
+  /* Lets the browser's native pinch-to-zoom and panning take over once
+     open — see the comment on the markup in product-detail.blade.php. */
+  overflow: auto;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+.pdp-lightbox.is-open { display: flex; }
+.pdp-lightbox img {
+  max-width: 92vw;
+  max-height: 92vh;
+  object-fit: contain;
+}
+.pdp-lightbox__close {
+  position: fixed;
+  top: max(1rem, env(safe-area-inset-top, 0px));
+  right: max(1rem, env(safe-area-inset-right, 0px));
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--color-text);
+  font-size: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 
 /* ---------- PDP reviews empty state ---------- */
 
@@ -1352,6 +1422,24 @@ body {
   position: sticky;
   top: 0;
   z-index: 1030;
+}
+
+/* .site-topbar above isn't sticky, so it already scrolls away on its own —
+   nothing to collapse there. .site-header is what's pinned afterwards, and
+   on mobile that includes the category-chip row (~50px incl. its own
+   margin) sitting permanently under the logo/search/cart row for the rest
+   of the page. is-condensed (toggled in main.js once the page has scrolled
+   a little) collapses just that row, since it's a secondary nav shoppers
+   mid-decision on a product page don't need pinned on screen. */
+.category-chip-row {
+  max-height: 60px;
+  transition: max-height 0.2s ease, opacity 0.15s ease, margin-top 0.2s ease;
+  overflow: hidden;
+}
+.site-header.is-condensed .category-chip-row {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0 !important;
 }
 
 .site-header .navbar-brand img {

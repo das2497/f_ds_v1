@@ -192,9 +192,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // PDP main-image hover zoom — moving the mouse over the image scales it
   // up and pans so the point under the cursor stays under the cursor,
-  // giving a closer look without a separate lightbox. Mouse-only (see the
-  // `hover: none` CSS rule), so touch devices just tap through to the
-  // existing gallery thumbs instead.
+  // giving a closer look without opening the lightbox below. Mouse-only
+  // (see the `hover: none` CSS rule), so touch devices get the lightbox's
+  // tap-to-open instead, where native pinch-zoom takes over.
   document.querySelectorAll("[data-gallery-zoom]").forEach(function (frame) {
     frame.addEventListener("mousemove", function (e) {
       var img = frame.querySelector("img[data-gallery-main]");
@@ -211,6 +211,65 @@ document.addEventListener("DOMContentLoaded", function () {
       if (img) img.style.transformOrigin = "center center";
     });
   });
+
+  // PDP full-screen image viewer — opened by clicking/tapping the main
+  // photo (desktop hover-zoom above has no touch equivalent). Space/Enter
+  // also opens it, matching the frame's own role="button"/tabindex="0".
+  (function () {
+    var frame = document.querySelector("[data-gallery-zoom]");
+    var lightbox = document.querySelector("[data-pdp-lightbox]");
+    var lightboxImg = lightbox ? lightbox.querySelector("[data-pdp-lightbox-img]") : null;
+    var closeBtn = document.querySelector("[data-pdp-lightbox-close]");
+    if (!frame || !lightbox || !lightboxImg) return;
+
+    function open() {
+      var img = frame.querySelector("img[data-gallery-main]");
+      if (!img) return; // the video thumb swaps data-gallery-main to a <video>; nothing to zoom there
+      lightboxImg.src = img.src;
+      lightboxImg.alt = img.alt;
+      lightbox.classList.add("is-open");
+      lightbox.setAttribute("aria-hidden", "false");
+    }
+    function close() {
+      lightbox.classList.remove("is-open");
+      lightbox.setAttribute("aria-hidden", "true");
+    }
+
+    frame.addEventListener("click", open);
+    frame.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+    if (closeBtn) closeBtn.addEventListener("click", close);
+    lightbox.addEventListener("click", function (e) {
+      if (e.target === lightbox) close(); // backdrop, not the image itself
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") close();
+    });
+  })();
+
+  // Condenses the sticky site header on scroll — see the is-condensed CSS
+  // rule — so the mobile category-chip row isn't permanently pinned to
+  // the top of the screen for the rest of the page. Toggled via rAF so the
+  // scroll handler itself stays cheap.
+  (function () {
+    var header = document.querySelector(".site-header");
+    if (!header) return;
+    var ticking = false;
+    function sync() {
+      header.classList.toggle("is-condensed", window.scrollY > 32);
+      ticking = false;
+    }
+    window.addEventListener("scroll", function () {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(sync);
+    }, { passive: true });
+    sync();
+  })();
 
   // PDP sticky "Add to Cart" bar — appears once the page's own quantity /
   // Add to Cart / Buy Now row scrolls out of view, so shoppers reading the
