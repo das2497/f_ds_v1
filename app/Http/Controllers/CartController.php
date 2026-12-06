@@ -34,6 +34,7 @@ class CartController extends Controller
         $validated = $request->validate([
             'product_variant_id' => ['required', 'exists:product_variants,id'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'redirect_to' => ['nullable', 'in:checkout'],
         ]);
 
         $variant = ProductVariant::findOrFail($validated['product_variant_id']);
@@ -55,6 +56,14 @@ class CartController extends Controller
             'value' => $variant->price,
             'currency' => 'USD',
         ]);
+
+        // The product page's "Buy Now" button submits this same form with an
+        // extra `redirect_to=checkout` field (set via the submit button's own
+        // name/value, so it's only sent when that button — not "Add to
+        // Cart" — was the one clicked) to skip the cart page entirely.
+        if (($validated['redirect_to'] ?? null) === 'checkout') {
+            return redirect()->route('checkout.show');
+        }
 
         return back()->with('status', 'Added to cart.');
     }

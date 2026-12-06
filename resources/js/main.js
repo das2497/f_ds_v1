@@ -190,6 +190,41 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
+  // PDP main-image hover zoom — moving the mouse over the image scales it
+  // up and pans so the point under the cursor stays under the cursor,
+  // giving a closer look without a separate lightbox. Mouse-only (see the
+  // `hover: none` CSS rule), so touch devices just tap through to the
+  // existing gallery thumbs instead.
+  document.querySelectorAll("[data-gallery-zoom]").forEach(function (frame) {
+    frame.addEventListener("mousemove", function (e) {
+      var img = frame.querySelector("img[data-gallery-main]");
+      if (!img) return;
+      var rect = frame.getBoundingClientRect();
+      var x = ((e.clientX - rect.left) / rect.width) * 100;
+      var y = ((e.clientY - rect.top) / rect.height) * 100;
+      img.style.transformOrigin = x + "% " + y + "%";
+      frame.classList.add("is-zoomed");
+    });
+    frame.addEventListener("mouseleave", function () {
+      frame.classList.remove("is-zoomed");
+      var img = frame.querySelector("img[data-gallery-main]");
+      if (img) img.style.transformOrigin = "center center";
+    });
+  });
+
+  // PDP sticky "Add to Cart" bar — appears once the page's own quantity /
+  // Add to Cart / Buy Now row scrolls out of view, so shoppers reading the
+  // description or reviews further down don't have to scroll back up to buy.
+  var pdpActions = document.querySelector("[data-pdp-actions]");
+  var pdpStickyBar = document.querySelector("[data-pdp-sticky-bar]");
+  if (pdpActions && pdpStickyBar && "IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      var visible = entries[0].isIntersecting;
+      pdpStickyBar.classList.toggle("is-visible", !visible);
+      pdpStickyBar.setAttribute("aria-hidden", visible ? "true" : "false");
+    }).observe(pdpActions);
+  }
+
   // Product card color swatches — previews that variant's own photo on the
   // card itself, so shoppers can browse colors without leaving the grid.
   // Scoped to the swatch's own card so this works with many cards on one page.

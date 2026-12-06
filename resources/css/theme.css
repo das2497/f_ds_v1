@@ -138,6 +138,31 @@ body {
   color: var(--color-primary);
 }
 
+/* Secondary "Add to Cart" action on the (light) product page, next to the
+   solid "Buy Now" button — .btn-outline-accent above is white-on-white by
+   design for dark hero/admin surfaces, so it disappears here. */
+.pdp-btn-outline {
+  background-color: transparent;
+  border: 1.5px solid var(--color-accent);
+  color: var(--color-accent);
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  padding: 0.65rem 1.5rem;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.pdp-btn-outline:hover,
+.pdp-btn-outline:focus {
+  background-color: var(--color-accent);
+  color: #fff;
+}
+.pdp-btn-outline:disabled,
+.pdp-btn-outline.disabled {
+  border-color: var(--color-text-muted);
+  color: var(--color-text-muted);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .btn-pill {
   border-radius: var(--radius-pill);
   transition: all 0.2s ease;
@@ -763,6 +788,95 @@ body {
   font-size: 1.1rem;
 }
 .pdp-gallery-main video { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Hover-zoom on the main product photo. The image first grows to fill the
+   whole frame (instead of its usual 90%-with-margin resting size) so its
+   own box lines up exactly with .pdp-gallery-main's edges — only then does
+   a frame-relative cursor percentage (set as transform-origin via JS in
+   main.js) line up with the image underneath it. It's then scaled around
+   that point: anchoring the origin at, say, x=0% pins the image's left
+   edge to the frame's left edge while the rest grows to the right, so
+   panning to a corner brings that corner's edge into view instead of only
+   ever showing a zoomed-in center crop. overflow:hidden on
+   .pdp-gallery-main crops the overflow back down to the frame — a
+   lighter-weight alternative to a separate lightbox/magnifier popup. */
+.pdp-gallery-main[data-gallery-zoom] { cursor: zoom-in; }
+.pdp-gallery-main[data-gallery-zoom] img {
+  transition: transform 0.12s ease-out, max-width 0.12s ease-out, max-height 0.12s ease-out;
+}
+.pdp-gallery-main[data-gallery-zoom].is-zoomed img {
+  max-width: 100%;
+  max-height: 100%;
+  transform: scale(2.2);
+}
+@media (hover: none) {
+  /* Touch devices have no hover state to zoom on, so don't hint at one. */
+  .pdp-gallery-main[data-gallery-zoom] { cursor: default; }
+}
+
+/* ---------- PDP trust signals (shipping / returns / secure checkout) ---------- */
+
+.pdp-trust-signals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.pdp-trust-signals li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+.pdp-trust-signals i {
+  color: var(--color-accent);
+  font-size: 1rem;
+  flex: 0 0 auto;
+}
+
+/* ---------- PDP sticky "Add to Cart" bar ---------- */
+
+.pdp-sticky-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1030;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  box-shadow: 0 -4px 16px rgba(17, 24, 39, 0.08);
+  transform: translateY(100%);
+  transition: transform 0.22s ease;
+}
+.pdp-sticky-bar.is-visible { transform: translateY(0); }
+.pdp-sticky-bar__thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  flex: 0 0 auto;
+}
+.pdp-sticky-bar__info { min-width: 0; }
+
+/* ---------- PDP reviews empty state ---------- */
+
+.pdp-reviews-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 1.5rem;
+  background: var(--color-bg);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-card);
+}
+.pdp-reviews-empty i {
+  font-size: 1.5rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.25rem;
+}
 
 .vendor-description {
   font-size: 0.9rem;

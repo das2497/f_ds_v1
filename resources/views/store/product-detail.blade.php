@@ -110,7 +110,7 @@
           @endif
         </div>
 
-        <div class="pdp-gallery-main">
+        <div class="pdp-gallery-main" data-gallery-zoom>
           @if ($images->isNotEmpty())
             <img src="{{ $images->first() }}" alt="{{ $product->title }}" data-gallery-main
                  fetchpriority="high" decoding="async">
@@ -209,7 +209,7 @@
            wishlist heart no longer fit comfortably on one line, so below
            575px the button drops to its own full-width row (pdp-cart-actions
            CSS) while the stepper and heart share a tidy row above it. --}}
-      <div class="d-flex align-items-center gap-3 mb-2 flex-wrap pdp-cart-actions">
+      <div class="d-flex align-items-center gap-3 mb-3 flex-wrap pdp-cart-actions" data-pdp-actions>
         <div class="qty-stepper" data-qty-wrap>
           <button type="button" data-action="qty-decrease" aria-label="Decrease quantity">&minus;</button>
           <label for="qtyInput" class="visually-hidden">Quantity</label>
@@ -217,8 +217,11 @@
                  inputmode="numeric" autocomplete="off" pattern="[0-9]*">
           <button type="button" data-action="qty-increase" aria-label="Increase quantity">+</button>
         </div>
-        <button type="submit" form="addToCartForm" class="btn btn-accent flex-grow-1 pdp-cart-actions__submit" @disabled(! $inStock || ! $defaultVariant)>
+        <button type="submit" form="addToCartForm" class="btn pdp-btn-outline flex-grow-1 pdp-cart-actions__submit" @disabled(! $inStock || ! $defaultVariant)>
           <i class="bi bi-cart-plus me-1" aria-hidden="true"></i> Add to Cart
+        </button>
+        <button type="submit" form="addToCartForm" name="redirect_to" value="checkout" class="btn btn-accent flex-grow-1 pdp-cart-actions__submit" @disabled(! $inStock || ! $defaultVariant)>
+          Buy Now
         </button>
 
         @auth
@@ -239,7 +242,25 @@
           </a>
         @endauth
       </div>
-      <p class="small text-muted-slate mb-4" data-variant-message role="status"></p>
+      <p class="small text-muted-slate mb-3" data-variant-message role="status"></p>
+
+      <ul class="pdp-trust-signals list-unstyled mb-4">
+        <li>
+          <i class="bi bi-truck" aria-hidden="true"></i>
+          @if ($product->price >= config('store.free_shipping_threshold'))
+            Free shipping — already qualifies
+          @else
+            Free shipping on orders over ${{ number_format(config('store.free_shipping_threshold'), 0) }}
+          @endif
+          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1">Details</a>
+        </li>
+        <li>
+          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+          Easy returns
+          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1">See policy</a>
+        </li>
+        <li><i class="bi bi-shield-lock" aria-hidden="true"></i> Secure checkout with Stripe</li>
+      </ul>
     </div>
   </div>
 
@@ -253,32 +274,40 @@
   <section class="mt-5" aria-labelledby="product-reviews" style="max-width:700px">
     <h2 id="product-reviews" class="h5 mb-3">Customer Reviews</h2>
 
-    <div class="row g-4 align-items-center mb-4">
-      <div class="col-12 col-sm-4">
-        <div class="display-5 fw-bold lh-1">{{ $reviewsCount ? number_format($averageRating, 1) : '—' }}</div>
-        <div class="star-rating-display fs-5 my-1" aria-hidden="true">
-          @for ($i = 1; $i <= 5; $i++)
-            <i class="bi {{ $averageRating && $i <= round($averageRating) ? 'bi-star-fill' : 'bi-star' }}"></i>
-          @endfor
-        </div>
-        <div class="fw-semibold">
-          {{ $reviewsCount ? number_format($reviewsCount).' Review'.($reviewsCount === 1 ? '' : 's') : 'No reviews yet' }}
-        </div>
-      </div>
-      <div class="col-12 col-sm-8">
-        @foreach ($ratingBreakdown as $row)
-          <div class="d-flex align-items-center gap-2 mb-2">
-            <span class="d-inline-flex align-items-center gap-1 small" style="width:2.25rem">
-              <i class="bi bi-star-fill star-rating-display" aria-hidden="true"></i>{{ $row['star'] }}
-            </span>
-            <div class="rating-bar-track flex-grow-1" role="img" aria-label="{{ $row['count'] }} {{ $row['star'] }}-star review{{ $row['count'] === 1 ? '' : 's' }}">
-              <div class="rating-bar-fill" style="width: {{ $row['percent'] }}%"></div>
-            </div>
-            <span class="small text-muted-slate text-end" style="width:2.25rem">{{ number_format($row['count']) }}</span>
+    @if ($reviewsCount)
+      <div class="row g-4 align-items-center mb-4">
+        <div class="col-12 col-sm-4">
+          <div class="display-5 fw-bold lh-1">{{ number_format($averageRating, 1) }}</div>
+          <div class="star-rating-display fs-5 my-1" aria-hidden="true">
+            @for ($i = 1; $i <= 5; $i++)
+              <i class="bi {{ $averageRating && $i <= round($averageRating) ? 'bi-star-fill' : 'bi-star' }}"></i>
+            @endfor
           </div>
-        @endforeach
+          <div class="fw-semibold">
+            {{ number_format($reviewsCount) }} Review{{ $reviewsCount === 1 ? '' : 's' }}
+          </div>
+        </div>
+        <div class="col-12 col-sm-8">
+          @foreach ($ratingBreakdown as $row)
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <span class="d-inline-flex align-items-center gap-1 small" style="width:2.25rem">
+                <i class="bi bi-star-fill star-rating-display" aria-hidden="true"></i>{{ $row['star'] }}
+              </span>
+              <div class="rating-bar-track flex-grow-1" role="img" aria-label="{{ $row['count'] }} {{ $row['star'] }}-star review{{ $row['count'] === 1 ? '' : 's' }}">
+                <div class="rating-bar-fill" style="width: {{ $row['percent'] }}%"></div>
+              </div>
+              <span class="small text-muted-slate text-end" style="width:2.25rem">{{ number_format($row['count']) }}</span>
+            </div>
+          @endforeach
+        </div>
       </div>
-    </div>
+    @else
+      <div class="pdp-reviews-empty mb-4">
+        <i class="bi bi-chat-square-text" aria-hidden="true"></i>
+        <p class="fw-semibold mb-1">No reviews yet</p>
+        <p class="small text-muted-slate mb-0">Be the first to share what you think of this product.</p>
+      </div>
+    @endif
 
     @forelse ($reviews as $review)
       <div class="border-bottom pb-3 mb-3">
@@ -356,6 +385,25 @@
     </section>
   @endif
 </main>
+
+{{-- Mirrors the main Add to Cart action once it scrolls out of view (see
+     data-pdp-actions / IntersectionObserver in main.js) so shoppers who've
+     scrolled down to the description or reviews don't have to scroll back
+     up to buy. Submits the same #addToCartForm via the form attribute. --}}
+<div class="pdp-sticky-bar" data-pdp-sticky-bar aria-hidden="true">
+  <div class="container d-flex align-items-center gap-3 py-2">
+    @if ($images->isNotEmpty())
+      <img src="{{ $images->first() }}" alt="" class="pdp-sticky-bar__thumb" aria-hidden="true">
+    @endif
+    <div class="pdp-sticky-bar__info flex-grow-1">
+      <div class="small fw-semibold text-truncate">{{ $product->title }}</div>
+      <div class="product-card__price-current">${{ number_format($defaultPrice, 2) }}</div>
+    </div>
+    <button type="submit" form="addToCartForm" class="btn btn-accent" @disabled(! $inStock || ! $defaultVariant)>
+      <i class="bi bi-cart-plus me-1" aria-hidden="true"></i> Add to Cart
+    </button>
+  </div>
+</div>
 
 <script>
   (function () {
