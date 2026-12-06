@@ -35,7 +35,7 @@ class StripeRefundService
         }
 
         try {
-            $client = new StripeClient(config('services.stripe.secret'));
+            $client = new StripeClient($this->stripe->secretKey());
 
             $stripeRefund = $client->refunds->create([
                 'payment_intent' => $order->payment->stripe_payment_intent_id,
