@@ -161,6 +161,15 @@
             var descSource = document.getElementById('descriptionField');
             var rowCount = 0;
 
+            // Mirrors ProductController's own "SHB-<slugged title>-<n>"
+            // pattern (see create.blade.php's $skuBase) so a manually
+            // added product gets the same style of internal SKU.
+            function skuBase() {
+                var title = (titleField.value || '').trim().slice(0, 12);
+                var slug = title.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+                return 'SHB-' + (slug || 'ITEM');
+            }
+
             function refreshImageCounter() {
                 var total = customImages.files.length + fetchedRow.querySelectorAll('.js-fetched-image-tile').length;
                 counter.textContent = total + ' image' + (total === 1 ? '' : 's') + ' selected';
@@ -205,13 +214,17 @@
                     '<td><input type="text" name="variants[' + i + '][option_label]" class="form-control form-control-sm js-variant-option-label" placeholder="e.g. Medium / Blue" required></td>' +
                     '<td><input type="text" name="variants[' + i + '][color]" class="form-control form-control-sm js-variant-color" style="width:90px"></td>' +
                     '<td><input type="text" name="variants[' + i + '][size]" class="form-control form-control-sm js-variant-size" style="width:90px"></td>' +
-                    '<td><input type="text" name="variants[' + i + '][sku]" class="form-control form-control-sm" placeholder="SHB-..." style="width:160px" required></td>' +
+                    '<td><input type="text" name="variants[' + i + '][sku]" class="form-control form-control-sm js-variant-sku" style="width:160px" required></td>' +
                     '<td><input type="number" step="0.01" min="0" name="variants[' + i + '][cost_price]" class="form-control form-control-sm js-variant-cost-price" style="width:90px" required></td>' +
                     '<td><div class="input-group input-group-sm" style="width:110px"><span class="input-group-text">$</span><input type="number" step="0.01" min="0" name="variants[' + i + '][price]" class="form-control form-control-sm js-variant-price"></div></td>' +
                     '<td><input type="number" step="0.01" min="0" name="variants[' + i + '][weight_lb]" class="form-control form-control-sm js-variant-weight" style="width:80px"></td>' +
                     '<td><button type="button" class="btn-icon btn-icon-danger js-remove-variant" title="Remove"><i class="bi bi-trash3"></i></button></td>';
 
                 tbody.appendChild(tr);
+
+                // A plain text input, so the admin can still overwrite this
+                // with their own numbering before submitting.
+                tr.querySelector('.js-variant-sku').value = skuBase() + '-' + (i + 1);
 
                 tr.querySelector('.js-variant-image-input').addEventListener('change', function (e) {
                     var thumb = tr.querySelector('.js-variant-thumb');

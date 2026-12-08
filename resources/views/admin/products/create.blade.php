@@ -245,6 +245,12 @@
                             <input class="form-check-input" type="checkbox" name="is_active" value="1" id="activeToggle" checked>
                             <label class="form-check-label small" for="activeToggle">Active (visible to customers)</label>
                         </div>
+                        @if ($candidate->vendor === 'printful')
+                            <div class="form-check mb-3">
+                                <input class="form-check-input" type="checkbox" name="is_customizable" value="1" id="customizableToggle">
+                                <label class="form-check-label small" for="customizableToggle">Let customers design their own (Custom Prints tab)</label>
+                            </div>
+                        @endif
                         <button type="submit" class="btn btn-accent w-100">Publish to Store</button>
                         <div class="small text-muted-slate mt-2 text-center">You can edit every field again after publishing.</div>
                     </div>

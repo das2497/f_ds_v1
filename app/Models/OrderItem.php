@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'order_id', 'product_variant_id', 'product_title', 'variant_option_label',
-    'sku', 'source_vendor', 'unit_price', 'unit_cost', 'quantity', 'line_total',
+    'sku', 'source_vendor', 'unit_price', 'unit_cost', 'quantity', 'line_total', 'design_data',
 ])]
 class OrderItem extends Model
 {
@@ -18,6 +18,7 @@ class OrderItem extends Model
             'unit_price' => 'decimal:2',
             'unit_cost' => 'decimal:2',
             'line_total' => 'decimal:2',
+            'design_data' => 'array',
         ];
     }
 

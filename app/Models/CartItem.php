@@ -6,9 +6,16 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['cart_id', 'product_variant_id', 'quantity'])]
+#[Fillable(['cart_id', 'product_variant_id', 'quantity', 'design_data'])]
 class CartItem extends Model
 {
+    protected function casts(): array
+    {
+        return [
+            'design_data' => 'array',
+        ];
+    }
+
     /**
      * @return BelongsTo<Cart, $this>
      */

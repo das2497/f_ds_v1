@@ -60,4 +60,51 @@ class CheckoutStoreTest extends TestCase
         $this->assertSame('CHECKOUT-TEST-SKU', $order->items->first()->sku);
         Mail::assertQueued(OrderConfirmedMail::class);
     }
+
+    public function test_a_cart_items_design_data_carries_through_to_its_order_item(): void
+    {
+        Mail::fake();
+
+        $product = Product::create([
+            'source_vendor' => 'printful',
+            'title' => 'Custom Checkout Test Tee',
+            'slug' => 'custom-checkout-test-tee',
+            'price' => 25,
+            'is_customizable' => true,
+        ]);
+
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'CUSTOM-CHECKOUT-SKU',
+            'option_label' => 'M / Black',
+            'cost_price' => 8,
+            'price' => 25,
+            'stock_status' => 'in_stock',
+            'is_active' => true,
+        ]);
+
+        $designData = ['front' => ['print_file_url' => '/storage/products/designs/front-test.png', 'canvas_json' => ['objects' => []], 'width' => 1800, 'height' => 2400]];
+
+        $cart = Cart::create(['session_id' => 'custom-checkout-test-session']);
+        CartItem::create([
+            'cart_id' => $cart->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 1,
+            'design_data' => $designData,
+        ]);
+
+        $this->withCookie('cart_token', 'custom-checkout-test-session')->post(route('checkout.store'), [
+            'email' => 'customer@example.com',
+            'shipping_name' => 'Jane Doe',
+            'shipping_address_line1' => '123 Main St',
+            'shipping_city' => 'Austin',
+            'shipping_state' => 'TX',
+            'shipping_zip' => '78701',
+            'shipping_method' => 'standard',
+        ]);
+
+        $order = Order::firstOrFail();
+
+        $this->assertSame($designData, $order->items->first()->design_data);
+    }
 }

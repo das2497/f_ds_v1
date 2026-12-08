@@ -142,6 +142,7 @@ class CheckoutController extends Controller
                 'unit_cost' => $variant->cost_price,
                 'quantity' => $item->quantity,
                 'line_total' => $item->lineTotal(),
+                'design_data' => $item->design_data,
             ]);
         }
 

@@ -10,6 +10,7 @@ use App\Services\Cart\CartResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\View\View;
 
 class CartController extends Controller
@@ -35,20 +36,35 @@ class CartController extends Controller
             'product_variant_id' => ['required', 'exists:product_variants,id'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:20'],
             'redirect_to' => ['nullable', 'in:checkout'],
+            // Posted as a JSON string by the customer design canvas (mirrors
+            // how canvas_json itself travels as a string) — not a nested
+            // array, since the placement keys are dynamic.
+            'design_data' => ['nullable', 'string'],
         ]);
 
         $variant = ProductVariant::findOrFail($validated['product_variant_id']);
         abort_if($variant->stock_status === 'out_of_stock' || ! $variant->is_active, 422, 'This item is out of stock.');
 
+        $designData = $this->decodeDesignData($validated['design_data'] ?? null, $variant);
+
         $cart = $this->cartResolver->resolve($request);
         $quantity = $validated['quantity'] ?? 1;
 
-        $item = $cart->items()->where('product_variant_id', $variant->id)->first();
+        // A customized design is unique to this add-to-cart action, not to
+        // the variant, so it always becomes its own line — only a plain
+        // (uncustomized) add merges into an existing line for that variant.
+        $item = $designData === null
+            ? $cart->items()->where('product_variant_id', $variant->id)->whereNull('design_data')->first()
+            : null;
 
         if ($item) {
             $item->increment('quantity', $quantity);
         } else {
-            $cart->items()->create(['product_variant_id' => $variant->id, 'quantity' => $quantity]);
+            $cart->items()->create([
+                'product_variant_id' => $variant->id,
+                'quantity' => $quantity,
+                'design_data' => $designData,
+            ]);
         }
 
         $this->tracker->track($request, 'add_to_cart', [
@@ -108,6 +124,39 @@ class CartController extends Controller
         $cart = $this->cartResolver->resolve($request);
 
         abort_unless($cartItem->cart_id === $cart->id, 403);
+    }
+
+    /**
+     * Decodes and validates the customer design canvas's JSON payload. A
+     * design can only ever land on a variant of a product the admin flagged
+     * `is_customizable` — anything else means it was tampered with (the
+     * storefront never shows the canvas on a non-customizable product) or
+     * stale, so it's rejected rather than silently dropped or persisted.
+     *
+     * @return array<string, array{print_file_url: string, canvas_json: mixed, width: int, height: int}>|null
+     */
+    private function decodeDesignData(?string $raw, ProductVariant $variant): ?array
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+
+        abort_unless($variant->product->is_customizable, 422, 'This product cannot be customized.');
+
+        $decoded = json_decode($raw, true);
+
+        abort_if(! is_array($decoded) || $decoded === [], 422, 'The submitted design could not be read — try saving it again.');
+
+        $validator = Validator::make($decoded, [
+            '*.print_file_url' => ['required', 'string'],
+            '*.canvas_json' => ['required'],
+            '*.width' => ['required', 'integer', 'min:1'],
+            '*.height' => ['required', 'integer', 'min:1'],
+        ]);
+
+        abort_if($validator->fails(), 422, 'The submitted design could not be read — try saving it again.');
+
+        return $decoded;
     }
 
     /**

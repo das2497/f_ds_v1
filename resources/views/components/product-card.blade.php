@@ -97,7 +97,15 @@
         @if ($optionCount > 1)
             <div class="product-card__options-hint">{{ $optionCount }} options available</div>
         @endif
-        @if ($firstVariant && ! $isOutOfStock && $optionCount > 1)
+        @if ($product->is_customizable && $firstVariant && ! $isOutOfStock)
+            {{-- A customizable product always needs a trip through its own
+                 design canvas first — a one-click add here would otherwise
+                 put it in the cart with no artwork at all. --}}
+            <a href="{{ route('products.show', $product) }}" class="btn btn-accent product-card__cta w-100 mt-2 btn-sm">
+                <i class="bi bi-brush" aria-hidden="true"></i> Customize
+                <span class="visually-hidden">{{ $product->title }}</span>
+            </a>
+        @elseif ($firstVariant && ! $isOutOfStock && $optionCount > 1)
             {{-- Several variants exist (color/size…) — adding $firstVariant
                  straight to the cart would silently pick one for the
                  customer, so this sends them to the product page to choose

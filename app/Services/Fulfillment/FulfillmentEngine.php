@@ -207,7 +207,12 @@ class FulfillmentEngine
                     'quantity' => $item->quantity,
                 ];
 
-                $designData = $item->orderItem->variant?->design_data;
+                // A customer-customized line carries its own design on the
+                // order item (distinct per order, since different buyers of
+                // the same variant can submit different artwork); an
+                // admin-curated catalog item has no order-item design at
+                // all and falls back to the one saved on the variant.
+                $designData = $item->orderItem->design_data ?? $item->orderItem->variant?->design_data;
 
                 if ($vendorOrder->vendor === 'printful' && $designData) {
                     $payload['files'] = $this->printful->buildOrderFiles($designData);

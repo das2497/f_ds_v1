@@ -32,6 +32,8 @@ use App\Http\Controllers\Admin\VendorResearchController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\ConsentController;
+use App\Http\Controllers\CustomerDesignController;
+use App\Http\Controllers\CustomPrintController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderCancelController;
 use App\Http\Controllers\OrderController;
@@ -53,6 +55,11 @@ Route::get('/theme-check', function () {
 
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
 Route::get('/products/{product}', [ProductController::class, 'show'])->name('products.show');
+
+Route::get('/custom-prints', [CustomPrintController::class, 'index'])->name('custom-prints.index');
+Route::get('/custom-prints/{product}', [CustomPrintController::class, 'show'])->name('custom-prints.show');
+Route::post('/custom-prints/design-upload', [CustomerDesignController::class, 'uploadImage'])->name('custom-prints.design-upload');
+Route::post('/custom-prints/{product}/design', [CustomerDesignController::class, 'saveDesign'])->name('custom-prints.design-save');
 
 Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
 Route::post('/cart', [CartController::class, 'store'])->name('cart.store');

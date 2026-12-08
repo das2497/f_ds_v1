@@ -10,6 +10,10 @@
       "_chart-M9dRl95O.js"
     ]
   },
+  "_design-canvas-core-DPDjChg0.js": {
+    "file": "assets/design-canvas-core-DPDjChg0.js",
+    "name": "design-canvas-core"
+  },
   "_rolldown-runtime-XKyaHtl9.js": {
     "file": "assets/rolldown-runtime-XKyaHtl9.js",
     "name": "rolldown-runtime"
@@ -36,10 +40,13 @@
     ]
   },
   "resources/js/admin-design-canvas.js": {
-    "file": "assets/admin-design-canvas-CdgvbseT.js",
+    "file": "assets/admin-design-canvas-BpSn2slB.js",
     "name": "admin-design-canvas",
     "src": "resources/js/admin-design-canvas.js",
-    "isEntry": true
+    "isEntry": true,
+    "imports": [
+      "_design-canvas-core-DPDjChg0.js"
+    ]
   },
   "resources/js/admin-image-crop.js": {
     "file": "assets/admin-image-crop-COneqPan.js",
@@ -105,6 +112,15 @@
     "imports": [
       "_chart-M9dRl95O.js",
       "_chartjs-plugin-datalabels.esm-BJfjK67m.js"
+    ]
+  },
+  "resources/js/customer-design-canvas.js": {
+    "file": "assets/customer-design-canvas-hKp8qbHH.js",
+    "name": "customer-design-canvas",
+    "src": "resources/js/customer-design-canvas.js",
+    "isEntry": true,
+    "imports": [
+      "_design-canvas-core-DPDjChg0.js"
     ]
   },
   "resources/js/vendor-research.js": {

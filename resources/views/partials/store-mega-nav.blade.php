@@ -6,6 +6,7 @@
       </button>
       <ul class="mega-nav__list" data-carousel-track tabindex="0" role="region" aria-label="Product categories, scrollable">
       <li class="mega-nav__item"><a href="{{ route('products.index') }}" class="mega-nav__link active">All Products</a></li>
+      <li class="mega-nav__item"><a href="{{ route('custom-prints.index') }}" class="mega-nav__link"><i class="bi bi-brush"></i> Custom Prints</a></li>
       @foreach ($navCategories as $category)
         <li class="mega-nav__item">
           <a href="{{ route('products.index', ['cat' => $category->slug]) }}" class="mega-nav__link">

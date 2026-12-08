@@ -21,6 +21,7 @@ class HomeController extends Controller
 
         $featuredProducts = Product::with('variants')
             ->where('is_active', true)
+            ->where('is_customizable', false)
             ->latest()
             ->limit(7)
             ->get();

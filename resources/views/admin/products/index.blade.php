@@ -143,6 +143,9 @@
                             @else
                                 <span class="text-muted-slate small">—</span>
                             @endif
+                            @if ($product->is_customizable)
+                                <span class="badge rounded-pill" style="background:#FEF3C7;color:#B45309"><i class="bi bi-brush"></i> Custom</span>
+                            @endif
                         </td>
                         <td>${{ number_format($product->price, 2) }}</td>
                         <td>

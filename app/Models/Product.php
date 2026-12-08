@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'category_id', 'subcategory_id', 'vendor_product_candidate_id', 'source_vendor', 'source_url',
     'title', 'slug', 'description', 'price', 'compare_at_price', 'images', 'video_path', 'is_active',
+    'is_customizable',
 ])]
 class Product extends Model
 {
@@ -22,6 +23,7 @@ class Product extends Model
             'compare_at_price' => 'decimal:2',
             'images' => 'array',
             'is_active' => 'boolean',
+            'is_customizable' => 'boolean',
         ];
     }
 

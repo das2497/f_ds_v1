@@ -27,7 +27,7 @@
             <div class="table-admin p-4 mb-3">
                 <h6 class="mb-3">Items &amp; Vendor Split</h6>
                 <table class="table table-admin align-middle mb-3">
-                    <thead><tr><th>Item</th><th>Qty</th><th>Unit Price</th><th>Supplier Cost</th><th>Vendor</th></tr></thead>
+                    <thead><tr><th>Item</th><th>Qty</th><th>Unit Price</th><th>Supplier Cost</th><th>Vendor</th><th>Design</th></tr></thead>
                     <tbody>
                         @foreach ($order->items as $item)
                             <tr>
@@ -40,6 +40,23 @@
                                         <span class="badge rounded-pill" style="background:#EDE9FE;color:#6D28D9">Printful</span>
                                     @elseif ($item->source_vendor === 'cj')
                                         <span class="badge rounded-pill" style="background:#DBEAFE;color:#1E40AF">CJDropshipping</span>
+                                    @else
+                                        <span class="text-muted-slate small">—</span>
+                                    @endif
+                                </td>
+                                <td>
+                                    {{-- A customer-customized line carries its own design_data (see
+                                         CheckoutController::buildOrder()); this is the artwork the
+                                         customer actually drew, not whatever (if anything) is saved
+                                         on the variant itself. --}}
+                                    @if ($item->design_data)
+                                        <div class="d-flex gap-1">
+                                            @foreach ($item->design_data as $placement => $design)
+                                                <a href="{{ $design['print_file_url'] }}" target="_blank" rel="noopener" title="{{ ucfirst($placement) }} — open full size">
+                                                    <img src="{{ $design['print_file_url'] }}" alt="Customer design — {{ $placement }}" style="width:40px;height:40px;object-fit:contain;border:1px solid var(--color-border);border-radius:6px">
+                                                </a>
+                                            @endforeach
+                                        </div>
                                     @else
                                         <span class="text-muted-slate small">—</span>
                                     @endif

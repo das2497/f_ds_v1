@@ -59,7 +59,13 @@ class CartResolver
         $userCart = Cart::firstOrCreate(['user_id' => $user->id]);
 
         foreach ($guestCart->items as $guestItem) {
-            $existing = $userCart->items()->where('product_variant_id', $guestItem->product_variant_id)->first();
+            // A customized line is its own line (see CartController::store())
+            // — never merged into another one just because they share a
+            // variant, so a guest's own design is never silently combined
+            // with (or overwritten by) one already in their account cart.
+            $existing = $guestItem->design_data === null
+                ? $userCart->items()->where('product_variant_id', $guestItem->product_variant_id)->whereNull('design_data')->first()
+                : null;
 
             if ($existing) {
                 $existing->increment('quantity', $guestItem->quantity);

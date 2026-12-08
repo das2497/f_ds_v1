@@ -37,6 +37,10 @@ class ProductController extends Controller
         $products = Product::query()
             ->with('variants')
             ->where('is_active', true)
+            // Customer-customizable Printful products get their own
+            // "Custom Prints" tab (CustomPrintController) and never show
+            // up mixed into this catalog.
+            ->where('is_customizable', false)
             ->when($category, fn ($q) => $q->where('category_id', $category->id))
             ->when($subcategory, fn ($q) => $q->where('subcategory_id', $subcategory->id))
             ->when($request->filled('q'), fn ($q) => $q->where('title', 'like', '%'.$request->string('q').'%'))
@@ -82,6 +86,10 @@ class ProductController extends Controller
             return redirect()->route('home');
         }
 
+        if ($product->is_customizable) {
+            return redirect()->route('custom-prints.show', $product);
+        }
+
         $product->load([
             'variants' => fn ($q) => $q->where('is_active', true),
             'category',
@@ -90,6 +98,7 @@ class ProductController extends Controller
 
         $related = Product::with('variants')
             ->where('is_active', true)
+            ->where('is_customizable', false)
             ->where('category_id', $product->category_id)
             ->where('id', '!=', $product->id)
             ->limit(4)

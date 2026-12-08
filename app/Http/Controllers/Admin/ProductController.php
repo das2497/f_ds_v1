@@ -265,6 +265,7 @@ class ProductController extends Controller
             'price' => ['required', 'numeric', 'min:0'],
             'compare_at_price' => ['nullable', 'numeric', 'min:0'],
             'is_active' => ['nullable', 'boolean'],
+            'is_customizable' => ['nullable', 'boolean'],
             'images' => ['nullable', 'array'],
             'images.*' => ['string'],
             'custom_images' => ['nullable', 'array'],
@@ -291,6 +292,11 @@ class ProductController extends Controller
         abort_if($listedVariants->isEmpty(), 422, 'Select at least one variant to list.');
 
         $isActive = $request->boolean('is_active');
+        // Letting customers design their own artwork only makes sense for a
+        // Printful product — nothing else in this app's fulfillment path
+        // (FulfillmentEngine, PrintfulService::buildOrderFiles) knows what
+        // to do with a design_data payload for any other vendor.
+        $isCustomizable = $candidate->vendor === 'printful' && $request->boolean('is_customizable');
         $imageUrls = $this->mergeImages($validated['images'] ?? [], $request->file('custom_images', []));
         $videoPath = $request->hasFile('video') ? $request->file('video')->store('products/videos', 'public') : null;
 
@@ -298,7 +304,7 @@ class ProductController extends Controller
             $i => $this->resolveVariantImage($request, "variants.{$i}.image", $variant['vendor_image'] ?? null),
         ]);
 
-        $product = DB::transaction(function () use ($validated, $candidate, $listedVariants, $isActive, $imageUrls, $videoPath, $variantImages) {
+        $product = DB::transaction(function () use ($validated, $candidate, $listedVariants, $isActive, $isCustomizable, $imageUrls, $videoPath, $variantImages) {
             $product = Product::create([
                 'category_id' => $validated['category_id'],
                 'subcategory_id' => $validated['subcategory_id'] ?? null,
@@ -312,6 +318,7 @@ class ProductController extends Controller
                 'images' => $imageUrls,
                 'video_path' => $videoPath,
                 'is_active' => $isActive,
+                'is_customizable' => $isCustomizable,
             ]);
 
             foreach ($listedVariants as $i => $variant) {
@@ -493,6 +500,7 @@ class ProductController extends Controller
             'price' => ['required', 'numeric', 'min:0'],
             'compare_at_price' => ['nullable', 'numeric', 'min:0'],
             'is_active' => ['nullable', 'boolean'],
+            'is_customizable' => ['nullable', 'boolean'],
             'keep_images' => ['nullable', 'array'],
             'keep_images.*' => ['string'],
             'custom_images' => ['nullable', 'array'],
@@ -558,6 +566,9 @@ class ProductController extends Controller
                 'images' => $this->mergeImages($validated['keep_images'] ?? [], $request->file('custom_images', [])),
                 'video_path' => $videoPath,
                 'is_active' => $request->boolean('is_active'),
+                // Same Printful-only restriction as the create flow — see
+                // ProductController::store().
+                'is_customizable' => $product->source_vendor === 'printful' && $request->boolean('is_customizable'),
             ]);
 
             foreach ($validated['existing_variants'] ?? [] as $variantId => $data) {

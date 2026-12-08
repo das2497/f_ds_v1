@@ -212,6 +212,9 @@
                 @endif
 
                 @if ($availableVendorVariants->isNotEmpty())
+                    @php
+                        $existingVariantCount = $product->variants->count();
+                    @endphp
                     <div class="table-admin p-4">
                         <h6 class="mb-3">Add More Variants</h6>
                         <p class="small text-muted-slate">More variants are available from {{ $product->source_vendor === 'cj' ? 'CJ Dropshipping' : 'Printful' }} for this product. Tick the ones you want to start selling.</p>
@@ -235,7 +238,7 @@
                                                 <input type="hidden" name="new_variants[{{ $i }}][vendor_sku]" value="{{ $variant['vendor_sku'] ?? '' }}">
                                                 <input type="hidden" name="new_variants[{{ $i }}][cost_price]" value="{{ $variant['cost_price'] ?? 0 }}">
                                             </td>
-                                            <td><input type="text" name="new_variants[{{ $i }}][sku]" class="form-control form-control-sm" placeholder="SHB-..." style="width:160px"></td>
+                                            <td><input type="text" name="new_variants[{{ $i }}][sku]" class="form-control form-control-sm" value="SHB-{{ $product->id }}-{{ $existingVariantCount + $loop->index + 1 }}" style="width:160px"></td>
                                             <td><input type="number" step="0.01" min="0" name="new_variants[{{ $i }}][weight_lb]" class="form-control form-control-sm" value="{{ $variant['weight_lb'] ?? '' }}" style="width:80px"></td>
                                             <td>
                                                 <div class="input-group input-group-sm" style="width:120px">
@@ -338,6 +341,12 @@
                         <input class="form-check-input" type="checkbox" name="is_active" value="1" id="activeToggle" @checked($product->is_active)>
                         <label class="form-check-label small" for="activeToggle">Active (visible to customers)</label>
                     </div>
+                    @if ($product->source_vendor === 'printful')
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" name="is_customizable" value="1" id="customizableToggle" @checked($product->is_customizable)>
+                            <label class="form-check-label small" for="customizableToggle">Let customers design their own (Custom Prints tab)</label>
+                        </div>
+                    @endif
                     <button type="submit" class="btn btn-accent w-100">Save Changes</button>
                 </div>
             </div>
@@ -538,7 +547,8 @@
             var rowCount = {{ $customVariantStart }};
             var profitMarginPercent = {{ $profitMarginPercent }};
             var imageTemplateUrl = @json($imageTemplateUrl) || '';
-            var fetchedSkuCounter = {{ $product->variants->count() }};
+            var productId = {{ $product->id }};
+            var variantSkuCounter = {{ $product->variants->count() }};
 
             function aliexpressItemId() {
                 var link = document.getElementById('aliexpressLink');
@@ -562,7 +572,7 @@
                     '<td><input type="text" name="new_variants[' + i + '][option_label]" class="form-control form-control-sm js-variant-option-label" placeholder="e.g. Medium / Blue" required></td>' +
                     '<td><input type="text" name="new_variants[' + i + '][color]" class="form-control form-control-sm js-variant-color" style="width:90px"></td>' +
                     '<td><input type="text" name="new_variants[' + i + '][size]" class="form-control form-control-sm js-variant-size" style="width:90px"></td>' +
-                    '<td><input type="text" name="new_variants[' + i + '][sku]" class="form-control form-control-sm js-variant-sku" placeholder="SHB-..." style="width:160px" required></td>' +
+                    '<td><input type="text" name="new_variants[' + i + '][sku]" class="form-control form-control-sm js-variant-sku" style="width:160px" required></td>' +
                     '<td><input type="number" step="0.01" min="0" name="new_variants[' + i + '][cost_price]" class="form-control form-control-sm js-variant-cost-price" style="width:90px" required></td>' +
                     '<td><div class="input-group input-group-sm" style="width:110px"><span class="input-group-text">$</span><input type="number" step="0.01" min="0" name="new_variants[' + i + '][price]" class="form-control form-control-sm js-variant-price"></div></td>' +
                     '<td><input type="number" step="0.01" min="0" name="new_variants[' + i + '][weight_lb]" class="form-control form-control-sm js-variant-weight" style="width:80px"></td>' +
@@ -580,6 +590,11 @@
                 tr.querySelector('.js-remove-custom-variant').addEventListener('click', function () {
                     tr.remove();
                 });
+
+                // Suggests an internal SKU right away so the admin isn't
+                // forced to invent one — still a plain text input, so they
+                // can overwrite it with their own numbering.
+                tr.querySelector('.js-variant-sku').value = 'SHB-' + productId + '-' + (++variantSkuCounter);
 
                 // Suggests this row's price from its own cost using the
                 // shop's configured profit margin, while the admin hasn't
@@ -619,7 +634,7 @@
                     }
                     var itemId = aliexpressItemId();
                     if (itemId) {
-                        tr.querySelector('.js-variant-sku').value = 'ALI-' + itemId + '-' + (++fetchedSkuCounter);
+                        tr.querySelector('.js-variant-sku').value = 'ALI-' + itemId + '-' + (++variantSkuCounter);
                     }
                     suggestPrice();
                 }
