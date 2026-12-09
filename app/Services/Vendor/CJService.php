@@ -476,8 +476,13 @@ class CJService
             'logisticName' => $logisticName,
             'fromCountryCode' => config('services.cj.from_country_code', 'CN'),
             'payType' => 3,
+            // getProduct() (above, `'vendor_sku' => $variant['variantSku'] ?? $variant['vid']`)
+            // stores CJ's variantSku string here, not CJ's own vid (an
+            // internal UUID) — so this must be sent as CJ's `sku` field,
+            // never `vid` (CJ's "100202: Invalid products" is it correctly
+            // rejecting a SKU string it was told was a vid).
             'products' => collect($items)->map(fn ($item) => [
-                'vid' => $item['vendor_sku'],
+                'sku' => $item['vendor_sku'],
                 'quantity' => $item['quantity'],
             ])->all(),
         ], fn ($value) => ! is_null($value)));

@@ -9,12 +9,13 @@ use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
- * Regression coverage for a production incident: createOrder() sent the
- * generic {name, address1, ...} shape (built for Printful's `recipient`
- * object) straight to CJ, which has entirely different field names and two
- * required fields (logisticName, fromCountryCode) that shape never had at
- * all — CJ rejected every real submission with a 400 "Request body ... must
- * contain valid JSON with correctly typed field" error.
+ * Regression coverage for a chain of production incidents in createOrder():
+ * (1) it sent the generic {name, address1, ...} shape built for Printful's
+ * `recipient` object straight to CJ, which has entirely different field
+ * names and two required fields (logisticName, fromCountryCode) that shape
+ * never had at all; (2) CJ rejects a bad order with HTTP 200 and
+ * `result: false`, which the old code never checked; (3) our stored
+ * vendor_sku is CJ's SKU string, not CJ's own vid, but was sent as `vid`.
  */
 class CJServiceCreateOrderTest extends TestCase
 {
@@ -50,7 +51,7 @@ class CJServiceCreateOrderTest extends TestCase
         ]);
         $this->fakeAuthAndOrder();
 
-        app(CJService::class)->createOrder('SHB-1-cj', [['vendor_sku' => 'vid-123', 'quantity' => 2]], $this->shippingAddress());
+        app(CJService::class)->createOrder('SHB-1-cj', [['vendor_sku' => 'CJ-SKU-123', 'quantity' => 2]], $this->shippingAddress());
 
         Http::assertSent(function ($request) {
             if (! str_contains($request->url(), '/shopping/order/createOrderV2')) {
@@ -69,7 +70,10 @@ class CJServiceCreateOrderTest extends TestCase
                 && $body['logisticName'] === 'CJPacket Ordinary'
                 && $body['fromCountryCode'] === 'CN'
                 && $body['payType'] === 3
-                && $body['products'] === [['vid' => 'vid-123', 'quantity' => 2]]
+                // Our stored vendor_sku is CJ's variantSku string (see
+                // getProduct()), never CJ's own vid — sending it as `vid`
+                // is what caused CJ's "100202: Invalid products" rejection.
+                && $body['products'] === [['sku' => 'CJ-SKU-123', 'quantity' => 2]]
                 && ! array_key_exists('shippingAddress2', $body);
         });
     }
