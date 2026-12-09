@@ -15,4 +15,11 @@ class VendorApiException extends Exception
     {
         return new self("{$vendor} requires {$envKey} to be set in .env before orders can be submitted.");
     }
+
+    public static function requestRejected(string $vendor, string $message, mixed $code = null): self
+    {
+        $suffix = $code !== null ? " (code {$code})" : '';
+
+        return new self("{$vendor} rejected the request: {$message}{$suffix}");
+    }
 }

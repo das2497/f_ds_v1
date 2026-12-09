@@ -482,6 +482,15 @@ class CJService
             ])->all(),
         ], fn ($value) => ! is_null($value)));
 
+        // CJ returns HTTP 200 even for a rejected order — `result: false`
+        // and `data: null` — so `->throw()` on the client never catches
+        // this; left unchecked, the null `data` trips createOrder()'s own
+        // `: array` return type with an opaque TypeError instead of CJ's
+        // actual reason.
+        if ($response->json('result') !== true) {
+            throw VendorApiException::requestRejected('CJ Dropshipping', $response->json('message') ?? 'unknown error', $response->json('code'));
+        }
+
         return $response->json('data', []);
     }
 

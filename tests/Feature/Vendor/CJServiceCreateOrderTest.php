@@ -24,7 +24,7 @@ class CJServiceCreateOrderTest extends TestCase
     {
         Http::fake([
             '*/authentication/getAccessToken' => Http::response(['data' => ['accessToken' => 'test-token']]),
-            '*/shopping/order/createOrderV2' => Http::response(['data' => ['orderId' => 'cj-order-1']]),
+            '*/shopping/order/createOrderV2' => Http::response(['result' => true, 'data' => ['orderId' => 'cj-order-1']]),
         ]);
     }
 
@@ -88,5 +88,34 @@ class CJServiceCreateOrderTest extends TestCase
         app(CJService::class)->createOrder('SHB-1-cj', [['vendor_sku' => 'vid-123', 'quantity' => 1]], $this->shippingAddress());
 
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'createOrderV2'));
+    }
+
+    /**
+     * Reproduces a second production incident, right after the first fix
+     * was deployed: CJ answers a rejected order with HTTP 200, `result:
+     * false` and `data: null` — not an HTTP error `->throw()` catches — so
+     * the old code crashed with "Return value must be of type array, null
+     * returned" instead of surfacing CJ's actual reason.
+     */
+    public function test_it_throws_a_clear_error_when_cj_rejects_the_order_with_an_http_200(): void
+    {
+        config([
+            'services.cj.api_key' => 'test-key',
+            'services.cj.logistic_name' => 'CJPacket Ordinary',
+        ]);
+        Http::fake([
+            '*/authentication/getAccessToken' => Http::response(['data' => ['accessToken' => 'test-token']]),
+            '*/shopping/order/createOrderV2' => Http::response([
+                'code' => 1600300,
+                'result' => false,
+                'message' => 'logisticName invalid',
+                'data' => null,
+            ]),
+        ]);
+
+        $this->expectException(VendorApiException::class);
+        $this->expectExceptionMessage('logisticName invalid');
+
+        app(CJService::class)->createOrder('SHB-1-cj', [['vendor_sku' => 'vid-123', 'quantity' => 1]], $this->shippingAddress());
     }
 }
