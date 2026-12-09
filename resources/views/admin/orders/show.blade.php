@@ -3,6 +3,9 @@
     <div class="d-flex align-items-center gap-2 mb-3">
         <a href="{{ route('admin.orders') }}" class="text-dark"><i class="bi bi-arrow-left"></i></a>
         <h5 class="mb-0">Order #{{ $order->order_number }}</h5>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="copy-order-ref" data-ref="{{ $order->order_number }}" title="Copy order ref">
+            <i class="bi bi-clipboard"></i>
+        </button>
     </div>
 
     @if (session('status'))
@@ -22,6 +25,61 @@
         <span class="{{ $display['class'] }} fs-6">{{ $display['label'] }}</span>
     </div>
 
+    @if (in_array($order->status, ['cancelled', 'refunded'], true))
+        <div class="table-admin p-3 mb-4 d-flex align-items-center gap-2" style="border-left:4px solid var(--color-danger)">
+            <i class="bi bi-exclamation-circle text-danger fs-5"></i>
+            <div class="small">
+                @if ($order->status === 'cancelled')
+                    <strong>Order cancelled</strong>@if ($order->cancelled_at) on {{ $order->cancelled_at->format('M j, Y \a\t g:i A') }}@endif.
+                @else
+                    <strong>Order refunded</strong> &mdash; ${{ number_format($order->totalRefunded(), 2) }} returned to the customer.
+                @endif
+            </div>
+        </div>
+    @else
+        @php
+            $steps = ['Order Placed', 'Payment Confirmed', 'Processing', 'Vendor Submitted'];
+            $stepIndex = match (true) {
+                $order->status === 'pending_payment' => 0,
+                $display['label'] === 'Vendor Submitted' => 3,
+                $display['label'] === 'Failed Retry' => 3,
+                default => 2,
+            };
+            $hasFailure = $display['label'] === 'Failed Retry';
+        @endphp
+        <div class="table-admin p-3 mb-4">
+            <div class="d-flex align-items-center">
+                @foreach ($steps as $i => $step)
+                    @php
+                        $done = $i < $stepIndex || ($i === $stepIndex && $i === 3);
+                        $current = $i === $stepIndex;
+                    @endphp
+                    <div class="d-flex flex-column align-items-center" style="flex:1;min-width:0">
+                        <div class="rounded-circle d-flex align-items-center justify-content-center"
+                             style="width:28px;height:28px;font-size:0.75rem;font-weight:700;
+                                    background:{{ $hasFailure && $current ? 'var(--color-danger)' : ($done || $current ? 'var(--color-accent)' : 'var(--color-border)') }};
+                                    color:{{ $done || $current ? '#fff' : 'var(--color-text-muted)' }}">
+                            @if ($done && ! $current)
+                                <i class="bi bi-check-lg"></i>
+                            @elseif ($hasFailure && $current)
+                                <i class="bi bi-x-lg"></i>
+                            @else
+                                {{ $i + 1 }}
+                            @endif
+                        </div>
+                        <div class="small text-center mt-1 {{ $current ? 'fw-semibold' : 'text-muted-slate' }}">{{ $step }}</div>
+                        @if ($current && $step === 'Processing' && $order->release_at && $order->release_at->isFuture())
+                            <div class="small text-muted-slate" id="hold-countdown" data-release="{{ $order->release_at->toIso8601String() }}">calculating…</div>
+                        @endif
+                    </div>
+                    @if (! $loop->last)
+                        <div style="flex:2;height:2px;background:{{ $i < $stepIndex ? 'var(--color-accent)' : 'var(--color-border)' }};margin-bottom:22px"></div>
+                    @endif
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <div class="row g-4">
         <div class="col-lg-8">
             <div class="table-admin p-4 mb-3">
@@ -31,7 +89,15 @@
                     <tbody>
                         @foreach ($order->items as $item)
                             <tr>
-                                <td>{{ $item->product_title }}@if ($item->variant_option_label)<br><span class="small text-muted-slate">{{ $item->variant_option_label }}</span>@endif</td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <img src="{{ $item->variant?->image ?? 'https://placehold.co/40x40/F8FAFC/64748B?text=%20' }}" alt="{{ $item->product_title }}" style="width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--color-border);flex-shrink:0">
+                                        <div>
+                                            {{ $item->product_title }}
+                                            @if ($item->variant_option_label)<br><span class="small text-muted-slate">{{ $item->variant_option_label }}</span>@endif
+                                        </div>
+                                    </div>
+                                </td>
                                 <td>{{ $item->quantity }}</td>
                                 <td>${{ number_format($item->unit_price, 2) }}</td>
                                 <td>${{ number_format($item->unit_cost, 2) }}</td>
@@ -89,7 +155,7 @@
                                             <span class="badge-status-hold">Awaiting Hold Expiry</span>
                                         @endif
                                         @if ($vendorOrder->status === 'failed')
-                                            <form action="{{ route('admin.vendor-orders.retry', $vendorOrder) }}" method="POST" class="d-inline ms-2">
+                                            <form action="{{ route('admin.vendor-orders.retry', $vendorOrder) }}" method="POST" class="d-inline ms-2" onsubmit="return confirm('Resubmit this order to the vendor now?')">
                                                 @csrf
                                                 <button type="submit" class="btn btn-sm btn-accent">Force Retry</button>
                                             </form>
@@ -133,6 +199,28 @@
                     </tbody>
                 </table>
             </div>
+
+            <div class="table-admin p-4 mt-3">
+                <h6 class="mb-3">Internal Notes <span class="small text-muted-slate fw-normal">(staff only — never shown to the customer)</span></h6>
+
+                <form action="{{ route('admin.orders.notes.store', $order) }}" method="POST" class="d-flex gap-2 align-items-start mb-3">
+                    @csrf
+                    <textarea name="body" class="form-control form-control-sm" rows="2" placeholder="Add a note for other staff..." required maxlength="2000"></textarea>
+                    <button type="submit" class="btn btn-sm btn-accent flex-shrink-0">Add</button>
+                </form>
+
+                @forelse ($order->notes as $note)
+                    <div class="d-flex justify-content-between align-items-start small mb-1 {{ ! $loop->last ? 'border-bottom pb-2 mb-2' : '' }}" style="border-color:var(--color-border)!important">
+                        <div>{{ $note->body }}</div>
+                        <div class="text-muted-slate text-end flex-shrink-0 ms-3">
+                            {{ $note->user?->name ?? 'Unknown' }}<br>
+                            {{ $note->created_at->format('M j, g:i A') }}
+                        </div>
+                    </div>
+                @empty
+                    <div class="small text-muted-slate">No internal notes yet.</div>
+                @endforelse
+            </div>
         </div>
 
         <div class="col-lg-4">
@@ -140,16 +228,30 @@
                 <h6 class="mb-3">Customer</h6>
                 <div class="small">
                     <div class="fw-semibold">{{ $order->shipping_name }}</div>
-                    <div class="text-muted-slate">{{ $order->email }}</div>
+                    <div class="text-muted-slate"><a href="mailto:{{ $order->email }}" class="text-muted-slate">{{ $order->email }}</a></div>
                     @if ($order->phone)
-                        <div class="text-muted-slate">{{ $order->phone }}</div>
+                        <div class="text-muted-slate"><a href="tel:{{ $order->phone }}" class="text-muted-slate">{{ $order->phone }}</a></div>
                     @endif
                 </div>
             </div>
 
             <div class="table-admin p-4 mb-3">
-                <h6 class="mb-3">Shipping Address</h6>
-                <div class="small text-muted-slate">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="mb-0">Shipping Address</h6>
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="copy-address" title="Copy address">
+                        <i class="bi bi-clipboard"></i>
+                    </button>
+                </div>
+                @php
+                    $addressLines = array_filter([
+                        $order->shipping_address_line1,
+                        $order->shipping_address_line2,
+                        "{$order->shipping_city}, {$order->shipping_state} {$order->shipping_zip}",
+                        'United States',
+                    ]);
+                    $addressText = implode(', ', $addressLines);
+                @endphp
+                <div class="small text-muted-slate" id="shipping-address-text" data-address="{{ $addressText }}">
                     {{ $order->shipping_address_line1 }}<br>
                     @if ($order->shipping_address_line2)
                         {{ $order->shipping_address_line2 }}<br>
@@ -157,6 +259,9 @@
                     {{ $order->shipping_city }}, {{ $order->shipping_state }} {{ $order->shipping_zip }}<br>
                     United States
                 </div>
+                <a href="https://www.google.com/maps/search/?api=1&query={{ urlencode($addressText) }}" target="_blank" rel="noopener" class="small text-accent text-decoration-none d-inline-block mt-2">
+                    <i class="bi bi-geo-alt"></i> View on map
+                </a>
             </div>
 
             <div class="table-admin p-4">
@@ -169,9 +274,55 @@
                 @if ($order->totalRefunded() > 0)
                     <div class="row-line mb-0"><span class="text-muted-slate">Refunded</span><span class="text-danger">-${{ number_format($order->totalRefunded(), 2) }}</span></div>
                 @endif
+                <div class="row-line mb-0"><span class="text-muted-slate fw-semibold">Net Profit</span><span class="fw-semibold {{ $order->netProfit() >= 0 ? 'text-success' : 'text-danger' }}">${{ number_format($order->netProfit(), 2) }}</span></div>
 
                 <a href="{{ route('admin.refunds') }}" class="btn btn-outline-secondary w-100 mt-3 btn-sm">Issue Refund</a>
             </div>
         </div>
     </div>
+
+    <script>
+        (function () {
+            function flashIcon(btn) {
+                var icon = btn.querySelector('i');
+                var original = icon.className;
+                icon.className = 'bi bi-check-lg text-success';
+                setTimeout(function () { icon.className = original; }, 1500);
+            }
+
+            var copyRefBtn = document.getElementById('copy-order-ref');
+            if (copyRefBtn) {
+                copyRefBtn.addEventListener('click', function () {
+                    navigator.clipboard.writeText(copyRefBtn.dataset.ref).then(function () { flashIcon(copyRefBtn); });
+                });
+            }
+
+            var copyAddressBtn = document.getElementById('copy-address');
+            if (copyAddressBtn) {
+                copyAddressBtn.addEventListener('click', function () {
+                    var address = document.getElementById('shipping-address-text').dataset.address;
+                    navigator.clipboard.writeText(address).then(function () { flashIcon(copyAddressBtn); });
+                });
+            }
+
+            var countdownEl = document.getElementById('hold-countdown');
+            if (countdownEl) {
+                var releaseAt = new Date(countdownEl.dataset.release).getTime();
+                function tick() {
+                    var diff = releaseAt - Date.now();
+                    if (diff <= 0) {
+                        countdownEl.textContent = 'Releasing…';
+                        clearInterval(timer);
+                        return;
+                    }
+                    var h = Math.floor(diff / 3600000);
+                    var m = Math.floor((diff % 3600000) / 60000);
+                    var s = Math.floor((diff % 60000) / 1000);
+                    countdownEl.textContent = 'Releases in ' + (h > 0 ? h + 'h ' : '') + m + 'm ' + s + 's';
+                }
+                tick();
+                var timer = setInterval(tick, 1000);
+            }
+        })();
+    </script>
 </x-admin-layout>

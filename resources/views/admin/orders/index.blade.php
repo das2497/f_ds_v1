@@ -16,25 +16,47 @@
     <div class="table-admin p-3">
         <table class="table table-admin align-middle mb-0">
             <thead>
-                <tr><th>Order Ref</th><th>Customer</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr>
+                <tr><th>Order Ref</th><th>Customer</th><th>Total</th><th>Vendor</th><th>Status</th><th>Date</th><th></th></tr>
             </thead>
             <tbody>
                 @forelse ($orders as $order)
-                    @php $display = $order->displayStatus(); @endphp
-                    <tr>
+                    @php
+                        $display = $order->displayStatus();
+                        $vendors = $order->items->pluck('source_vendor')->filter()->unique();
+                        $vendorMeta = ['printful' => ['Printful', '#EDE9FE', '#6D28D9'], 'cj' => ['CJDropshipping', '#DBEAFE', '#1E40AF']];
+                        $detailUrl = route('admin.orders.show', $order);
+                    @endphp
+                    <tr class="admin-order-row" onclick="window.location='{{ $detailUrl }}'" style="cursor:pointer">
                         <td>{{ $order->order_number }}</td>
                         <td>{{ $order->shipping_name }}</td>
                         <td>${{ number_format($order->total, 2) }}</td>
-                        <td><span class="{{ $display['class'] }}">{{ $display['label'] }}</span></td>
+                        <td>
+                            @forelse ($vendors as $vendor)
+                                @php [$label, $bg, $color] = $vendorMeta[$vendor] ?? [ucfirst($vendor), '#F1F5F9', '#64748B']; @endphp
+                                <span class="badge rounded-pill" style="background:{{ $bg }};color:{{ $color }}">{{ $label }}</span>
+                            @empty
+                                <span class="text-muted-slate small">—</span>
+                            @endforelse
+                        </td>
+                        <td>
+                            <span class="{{ $display['class'] }}">{{ $display['label'] }}</span>
+                            @if ($display['label'] === 'Hold' && $order->release_at)
+                                <div class="small text-muted-slate mt-1">Releases in {{ $order->release_at->diffForHumans(null, true) }}</div>
+                            @endif
+                        </td>
                         <td>{{ $order->created_at->format('M j, Y') }}</td>
-                        <td><a href="{{ route('admin.orders.show', $order) }}" class="small text-accent text-decoration-none">View</a></td>
+                        <td><a href="{{ $detailUrl }}" onclick="event.stopPropagation()" class="small text-accent text-decoration-none">View</a></td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="text-center text-muted-slate py-4">No orders yet.</td></tr>
+                    <tr><td colspan="7" class="text-center text-muted-slate py-4">No orders yet.</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
 
     <div class="mt-3">{{ $orders->links() }}</div>
+
+    <style>
+        .admin-order-row:hover { background-color: var(--color-border, #E2E8F0); }
+    </style>
 </x-admin-layout>

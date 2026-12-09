@@ -226,8 +226,10 @@ body {
 .badge-status-submitted   { background: #E0E7FF; color: var(--color-secondary); }
 .badge-status-failed      { background: #FEE2E2; color: var(--color-danger); }
 .badge-status-refunded    { background: #F1F5F9; color: var(--color-text-muted); }
+.badge-status-cancelled   { background: #FECACA; color: #991B1B; }
 .badge-status-hold, .badge-status-paid, .badge-status-processing,
-.badge-status-submitted, .badge-status-failed, .badge-status-refunded {
+.badge-status-submitted, .badge-status-failed, .badge-status-refunded,
+.badge-status-cancelled {
   font-weight: 600;
   font-size: 0.75rem;
   padding: 0.35em 0.75em;

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Order;
 use App\Models\VendorOrder;
 use App\Services\Fulfillment\FulfillmentEngine;
@@ -15,7 +16,7 @@ class OrderController extends Controller
     public function index(Request $request): View
     {
         $orders = Order::query()
-            ->with('vendorOrders')
+            ->with('vendorOrders', 'items')
             ->when($request->filled('q'), fn ($q) => $q->where(fn ($q2) => $q2
                 ->where('order_number', 'like', '%'.$request->string('q').'%')
                 ->orWhere('shipping_name', 'like', '%'.$request->string('q').'%')
@@ -30,9 +31,25 @@ class OrderController extends Controller
 
     public function show(Order $order): View
     {
-        $order->load(['items', 'vendorOrders.items.orderItem', 'vendorOrders.attempts', 'payment', 'refunds', 'user']);
+        $order->load(['items.variant', 'vendorOrders.items.orderItem', 'vendorOrders.attempts', 'payment', 'refunds', 'user', 'notes.user']);
 
         return view('admin.orders.show', compact('order'));
+    }
+
+    public function storeNote(Request $request, Order $order): RedirectResponse
+    {
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $order->notes()->create([
+            'user_id' => $request->user()->id,
+            'body' => $validated['body'],
+        ]);
+
+        AuditLog::record('Order Note Added', "Order #{$order->order_number}");
+
+        return back()->with('status', 'Note added.');
     }
 
     public function retryVendorOrder(VendorOrder $vendorOrder, FulfillmentEngine $engine): RedirectResponse

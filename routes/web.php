@@ -204,6 +204,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders');
     Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
+    Route::post('/orders/{order}/notes', [AdminOrderController::class, 'storeNote'])->name('orders.notes.store');
     Route::post('/vendor-orders/{vendorOrder}/retry', [AdminOrderController::class, 'retryVendorOrder'])->name('vendor-orders.retry');
     Route::get('/order-retry', [AdminOrderController::class, 'retryQueue'])->name('order-retry');
 

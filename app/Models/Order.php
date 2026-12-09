@@ -75,6 +75,14 @@ class Order extends Model
         return $this->hasMany(Refund::class);
     }
 
+    /**
+     * @return HasMany<OrderNote, $this>
+     */
+    public function notes(): HasMany
+    {
+        return $this->hasMany(OrderNote::class)->latest();
+    }
+
     public function canStillBeCancelled(): bool
     {
         return $this->status === 'paid'
@@ -93,13 +101,18 @@ class Order extends Model
         return (float) $this->refunds()->where('status', 'succeeded')->sum('amount');
     }
 
+    public function netProfit(): float
+    {
+        return $this->subtotal - $this->totalSupplierCost() - $this->totalRefunded();
+    }
+
     /**
      * @return array{label: string, class: string}
      */
     public function displayStatus(): array
     {
         return match (true) {
-            $this->status === 'cancelled' => ['label' => 'Cancelled', 'class' => 'badge-status-hold'],
+            $this->status === 'cancelled' => ['label' => 'Cancelled', 'class' => 'badge-status-cancelled'],
             $this->status === 'refunded' => ['label' => 'Refunded', 'class' => 'badge-status-refunded'],
             $this->status === 'pending_payment' => ['label' => 'Pending Payment', 'class' => 'badge-status-hold'],
             $this->status === 'paid' && $this->release_at?->isFuture() => ['label' => 'Hold', 'class' => 'badge-status-hold'],
