@@ -220,11 +220,11 @@
                         <p class="small text-muted-slate">More variants are available from {{ $product->source_vendor === 'cj' ? 'CJ Dropshipping' : 'Printful' }} for this product. Tick the ones you want to start selling.</p>
                         <div class="table-responsive">
                             <table class="table table-admin align-middle mb-0">
-                                <thead><tr><th>Add</th><th>Image</th><th>Variant</th><th>Color</th><th>Size</th><th>Vendor SKU</th><th>Internal SKU</th><th>Weight (lb)</th><th>Price</th></tr></thead>
+                                <thead><tr><th><label class="d-flex align-items-center gap-1 mb-0" style="cursor:pointer"><input type="checkbox" id="selectAllNewVariants" title="Select all"> Add</label></th><th>Image</th><th>Variant</th><th>Color</th><th>Size</th><th>Vendor SKU</th><th>Internal SKU</th><th>Weight (lb)</th><th>Price</th></tr></thead>
                                 <tbody>
                                     @foreach ($availableVendorVariants as $i => $variant)
                                         <tr>
-                                            <td><input type="checkbox" name="new_variants[{{ $i }}][add]" value="1"></td>
+                                            <td><input type="checkbox" name="new_variants[{{ $i }}][add]" value="1" class="js-new-variant-add"></td>
                                             <td>
                                                 <img src="{{ $variant['image'] ?? 'https://placehold.co/48x48/F8FAFC/64748B?text=No+Image' }}" class="js-variant-thumb" style="width:44px;height:44px;object-fit:cover;border-radius:6px">
                                                 <input type="file" name="new_variants[{{ $i }}][image]" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm mt-1 js-variant-image-input js-crop-input" style="font-size:0.7rem" data-template-url="{{ $imageTemplateUrl }}">
@@ -366,6 +366,29 @@
 
     @include('admin.products._image-crop-modal')
     @vite(['resources/js/admin-image-crop.js'])
+
+    <script>
+        (function () {
+            var selectAll = document.getElementById('selectAllNewVariants');
+            if (!selectAll) {
+                return;
+            }
+            var boxes = Array.prototype.slice.call(document.querySelectorAll('.js-new-variant-add'));
+
+            function syncSelectAll() {
+                var checkedCount = boxes.filter(function (box) { return box.checked; }).length;
+                selectAll.checked = checkedCount > 0 && checkedCount === boxes.length;
+                selectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+            }
+
+            selectAll.addEventListener('change', function () {
+                boxes.forEach(function (box) { box.checked = selectAll.checked; });
+                syncSelectAll();
+            });
+            boxes.forEach(function (box) { box.addEventListener('change', syncSelectAll); });
+            syncSelectAll();
+        })();
+    </script>
 
     <script>
         (function () {
