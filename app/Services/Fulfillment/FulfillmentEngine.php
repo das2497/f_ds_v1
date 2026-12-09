@@ -43,8 +43,19 @@ class FulfillmentEngine
             ->orderBy('release_at')
             ->chunkById(20, function ($orders) use (&$submitted) {
                 foreach ($orders as $order) {
-                    if ($this->routeAndSubmit($order)) {
-                        $submitted++;
+                    try {
+                        if ($this->routeAndSubmit($order)) {
+                            $submitted++;
+                        }
+                    } catch (\Throwable $e) {
+                        // One bad order (e.g. an unroutable vendor, a DB
+                        // constraint violation) must never abort the whole
+                        // scheduled run — every other ready order behind it
+                        // in this chunk still needs to go out.
+                        Log::error('Order routing/submission failed', [
+                            'order_id' => $order->id,
+                            'message' => $e->getMessage(),
+                        ]);
                     }
                 }
             });
@@ -72,7 +83,11 @@ class FulfillmentEngine
             return $this->router->routeOrder($locked);
         });
 
-        if (! $vendorOrders) {
+        // Null: order is no longer eligible (cancelled, hold not yet up).
+        // Empty collection: every item's source_vendor has no automated
+        // integration, so there is nothing to submit — not an error, but
+        // not a submission either.
+        if (! $vendorOrders || $vendorOrders->isEmpty()) {
             return false;
         }
 
@@ -116,8 +131,26 @@ class FulfillmentEngine
             return;
         }
 
-        $service = $vendorOrder->vendor === 'printful' ? $this->printful : $this->cj;
         $attemptNumber = $vendorOrder->attempts()->count() + 1;
+
+        // Defensive: VendorRouter only ever creates 'printful'/'cj' rows, but
+        // this guards against ever silently sending some future vendor's
+        // order to CJ's API by accident if that ever changes.
+        $service = match ($vendorOrder->vendor) {
+            'printful' => $this->printful,
+            'cj' => $this->cj,
+            default => null,
+        };
+
+        if (! $service) {
+            $vendorOrder->attempts()->create([
+                'attempt_number' => $attemptNumber,
+                'status' => 'skipped',
+                'error_message' => "No automated vendor integration for \"{$vendorOrder->vendor}\" — needs manual fulfillment.",
+            ]);
+
+            return;
+        }
 
         // A variant can go out of stock any time during the 2-hour hold.
         // Caught here, before ever calling the vendor API, so the failure
