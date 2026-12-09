@@ -34,6 +34,16 @@ class CJService
         return AppSetting::get('cj.api_key') ?: config('services.cj.api_key');
     }
 
+    private function logisticName(): ?string
+    {
+        return AppSetting::get('cj.logistic_name') ?: config('services.cj.logistic_name');
+    }
+
+    private function fromCountryCode(): string
+    {
+        return AppSetting::get('cj.from_country_code') ?: config('services.cj.from_country_code', 'CN');
+    }
+
     private const PER_PAGE = 20;
 
     /**
@@ -455,7 +465,7 @@ class CJService
      */
     public function createOrder(string $internalReference, array $items, array $shippingAddress): array
     {
-        $logisticName = config('services.cj.logistic_name');
+        $logisticName = $this->logisticName();
 
         if (blank($logisticName)) {
             throw VendorApiException::missingSetting('CJ Dropshipping', 'CJ_LOGISTIC_NAME');
@@ -474,7 +484,7 @@ class CJService
             'shippingCountryCode' => $shippingAddress['country_code'],
             'shippingCountry' => $shippingAddress['country_code'] === 'US' ? 'United States' : $shippingAddress['country_code'],
             'logisticName' => $logisticName,
-            'fromCountryCode' => config('services.cj.from_country_code', 'CN'),
+            'fromCountryCode' => $this->fromCountryCode(),
             'payType' => 3,
             // getProduct() (above, `'vendor_sku' => $variant['variantSku'] ?? $variant['vid']`)
             // stores CJ's variantSku string here, not CJ's own vid (an

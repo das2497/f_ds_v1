@@ -55,6 +55,16 @@
                     <input type="password" name="cj_api_key" class="form-control" placeholder="{{ $mask($settings['cj.api_key']) }}">
                     <div class="form-text">From your CJ dashboard: install the "API" app under Apps, then Settings &gt; API &gt; Add API &gt; copy the generated key (looks like <code>CJUserNum@api@...</code>).</div>
                 </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Shipping Method (logisticName)</label>
+                    <input type="text" name="cj_logistic_name" class="form-control" placeholder="{{ $mask($settings['cj.logistic_name']) }}">
+                    <div class="form-text">Required by CJ to submit an order — e.g. "CJPacket Ordinary". Must be a shipping method your CJ account/products can actually use; check CJ's Freight Calculation page or dashboard if an order is rejected for an invalid one.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Ships-From Country Code</label>
+                    <input type="text" name="cj_from_country_code" class="form-control" placeholder="{{ $mask($settings['cj.from_country_code']) }}" maxlength="2">
+                    <div class="form-text">Two-letter code for the country CJ ships from, e.g. "CN". Defaults to CN if left blank.</div>
+                </div>
             </div>
             <div class="small text-muted-slate mt-2"><i class="bi bi-arrow-repeat me-1"></i>Access/refresh token rotation handled automatically by the credential service.</div>
         </div>
