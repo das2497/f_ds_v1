@@ -432,19 +432,55 @@ class CJService
     }
 
     /**
+     * CJ's createOrderV2 (developers.cjdropshipping.com/en/api/api2/api/shopping.html
+     * §1.1) takes a flat body of its own field names — not the generic
+     * {name, address1, address2, city, state_code, zip, country_code} shape
+     * FulfillmentEngine builds (that shape is Printful's `recipient`
+     * object), and it also requires `logisticName` and `fromCountryCode`,
+     * which that shared shape has no equivalent for at all. Sending the
+     * generic shape as-is (the prior behavior) is exactly what produced
+     * CJ's "Request body ... must contain valid JSON with correctly typed
+     * field" 400s — this remaps it to CJ's real schema.
+     *
+     * payType is deliberately 3 ("create order only") rather than 2 (pay
+     * from the CJ account balance immediately) — this service must never
+     * authorize a real payment on its own; that stays a deliberate, manual
+     * step in the CJ dashboard (or CJ's "Pay Balance V2" call, wired up
+     * separately, behind its own explicit confirmation) once the order
+     * looks right.
+     *
      * @param  array<int, array{vendor_sku: string, quantity: int}>  $items
+     * @param  array{name: string, address1: string, address2: ?string, city: string, state_code: string, zip: ?string, country_code: string}  $shippingAddress
      * @return array<string, mixed>
      */
     public function createOrder(string $internalReference, array $items, array $shippingAddress): array
     {
-        $response = $this->client()->post('/shopping/order/createOrder', [
-            'orderNum' => $internalReference,
-            'shippingAddress' => $shippingAddress,
+        $logisticName = config('services.cj.logistic_name');
+
+        if (blank($logisticName)) {
+            throw VendorApiException::missingSetting('CJ Dropshipping', 'CJ_LOGISTIC_NAME');
+        }
+
+        $response = $this->client()->post('/shopping/order/createOrderV2', array_filter([
+            'orderNumber' => $internalReference,
+            'shippingCustomerName' => $shippingAddress['name'],
+            'shippingAddress' => $shippingAddress['address1'],
+            // Nullable in our schema; omitted entirely rather than sent as
+            // JSON null, since it's an optional CJ field.
+            'shippingAddress2' => $shippingAddress['address2'],
+            'shippingCity' => $shippingAddress['city'],
+            'shippingProvince' => $shippingAddress['state_code'],
+            'shippingZip' => $shippingAddress['zip'],
+            'shippingCountryCode' => $shippingAddress['country_code'],
+            'shippingCountry' => $shippingAddress['country_code'] === 'US' ? 'United States' : $shippingAddress['country_code'],
+            'logisticName' => $logisticName,
+            'fromCountryCode' => config('services.cj.from_country_code', 'CN'),
+            'payType' => 3,
             'products' => collect($items)->map(fn ($item) => [
                 'vid' => $item['vendor_sku'],
                 'quantity' => $item['quantity'],
             ])->all(),
-        ]);
+        ], fn ($value) => ! is_null($value)));
 
         return $response->json('data', []);
     }

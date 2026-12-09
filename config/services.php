@@ -42,6 +42,15 @@ return [
 
     'cj' => [
         'api_key' => env('CJ_API_KEY'),
+        // Required by CJ's createOrderV2 — the country the order ships
+        // from. Most CJ dropshipping inventory warehouses from China.
+        'from_country_code' => env('CJ_FROM_COUNTRY_CODE', 'CN'),
+        // Required by CJ's createOrderV2 — a logistics/shipping method
+        // name, e.g. "CJPacket Ordinary". There is no universally valid
+        // default: get the names your account/products can actually use
+        // from CJ's Freight Calculation endpoint or dashboard, and set the
+        // one you want orders to ship with here.
+        'logistic_name' => env('CJ_LOGISTIC_NAME'),
     ],
 
     // Setup: create a Google Cloud service account with the Sheets API
