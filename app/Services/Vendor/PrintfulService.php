@@ -224,6 +224,30 @@ class PrintfulService
     }
 
     /**
+     * Status + tracking from the order's latest shipment. Printful orders
+     * are looked up by our internal reference (their `external_id`).
+     *
+     * @return array{vendor_status: ?string, tracking_number: ?string, carrier: ?string, tracking_url: ?string}|null
+     */
+    public function getTracking(string $internalReference, ?string $externalOrderId = null): ?array
+    {
+        $order = $this->findOrderByExternalId($internalReference);
+
+        if (! is_array($order)) {
+            return null;
+        }
+
+        $shipment = collect($order['shipments'] ?? [])->last(fn ($shipment) => filled($shipment['tracking_number'] ?? null));
+
+        return [
+            'vendor_status' => filled($order['status'] ?? null) ? strtoupper((string) $order['status']) : null,
+            'tracking_number' => $shipment['tracking_number'] ?? null,
+            'carrier' => $shipment['carrier'] ?? null,
+            'tracking_url' => $shipment['tracking_url'] ?? null,
+        ];
+    }
+
+    /**
      * Items carry a catalog `variant_id` (via `vendor_sku` — this app only
      * ever fetches Printful's Catalog API, never creates Store/Sync
      * products), plus an optional `files` array with any artwork saved

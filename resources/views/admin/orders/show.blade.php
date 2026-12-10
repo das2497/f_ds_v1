@@ -178,6 +178,34 @@
                                             </form>
                                         @endif
                                     </div>
+                                    @if ($vendorOrder->status === 'submitted')
+                                        <div class="small mt-2">
+                                            <span class="text-muted-slate">Vendor status:</span> {{ $vendorOrder->vendor_status ?? '—' }}
+                                            @if ($vendorOrder->tracking_synced_at)
+                                                <span class="text-muted-slate">&middot; checked {{ $vendorOrder->tracking_synced_at->diffForHumans() }}</span>
+                                            @endif
+                                        </div>
+                                        <div class="small">
+                                            <span class="text-muted-slate">Tracking:</span>
+                                            @if ($vendorOrder->tracking_number)
+                                                <a href="{{ $vendorOrder->trackingLink() }}" target="_blank" rel="noopener">{{ $vendorOrder->tracking_number }}</a>
+                                                @if ($vendorOrder->carrier) ({{ $vendorOrder->carrier }}) @endif
+                                            @else
+                                                — <span class="text-muted-slate">(fetched from the vendor automatically once it ships)</span>
+                                            @endif
+                                        </div>
+                                        <details class="mt-2">
+                                            <summary class="small text-accent" style="cursor:pointer">{{ $vendorOrder->tracking_number ? 'Edit tracking' : 'Add tracking manually' }}</summary>
+                                            <form action="{{ route('admin.vendor-orders.tracking', $vendorOrder) }}" method="POST" class="mt-2 d-grid gap-2">
+                                                @csrf
+                                                @method('PUT')
+                                                <input type="text" name="tracking_number" class="form-control form-control-sm" placeholder="Tracking number" value="{{ $vendorOrder->tracking_number }}" required maxlength="100">
+                                                <input type="text" name="carrier" class="form-control form-control-sm" placeholder="Carrier (optional), e.g. USPS" value="{{ $vendorOrder->carrier }}" maxlength="100">
+                                                <input type="url" name="tracking_url" class="form-control form-control-sm" placeholder="Tracking link (optional) — 17TRACK is used if empty" value="{{ $vendorOrder->tracking_url }}" maxlength="1000">
+                                                <button type="submit" class="btn btn-sm btn-accent">Save tracking</button>
+                                            </form>
+                                        </details>
+                                    @endif
                                 </div>
                             </div>
                         @endforeach

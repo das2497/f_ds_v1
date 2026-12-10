@@ -3,6 +3,7 @@
 namespace App\Services\Fulfillment;
 
 use App\Mail\OrderShippedMail;
+use App\Mail\OrderTrackingMail;
 use App\Models\Order;
 use App\Models\VendorOrder;
 use App\Services\Vendor\CJService;
@@ -122,6 +123,95 @@ class FulfillmentEngine
         if ($won) {
             Mail::to($order->email)->queue(new OrderShippedMail($order));
         }
+    }
+
+    /**
+     * Vendor states after which nothing about the shipment changes any
+     * more, so the order stops being polled.
+     */
+    private const FINAL_VENDOR_STATUSES = ['DELIVERED', 'CANCELLED', 'CANCELED', 'FULFILLED', 'ARCHIVED'];
+
+    /**
+     * Polls the vendor for status + tracking on recently submitted orders
+     * that haven't reached a final state. Bounded per run (CJ allows one
+     * request a second) and each order is re-checked at most hourly.
+     */
+    public function syncTracking(int $limit = 20): int
+    {
+        $updated = 0;
+
+        VendorOrder::where('status', 'submitted')
+            ->where('submitted_at', '>=', now()->subDays(60))
+            ->where(fn ($query) => $query->whereNull('vendor_status')->orWhereNotIn('vendor_status', self::FINAL_VENDOR_STATUSES))
+            ->where(fn ($query) => $query->whereNull('tracking_synced_at')->orWhere('tracking_synced_at', '<=', now()->subHour()))
+            ->orderByRaw('tracking_synced_at is not null, tracking_synced_at')
+            ->limit($limit)
+            ->get()
+            ->each(function (VendorOrder $vendorOrder) use (&$updated) {
+                $service = match ($vendorOrder->vendor) {
+                    'printful' => $this->printful,
+                    'cj' => $this->cj,
+                    default => null,
+                };
+
+                $vendorOrder->update(['tracking_synced_at' => now()]);
+
+                if (! $service || ! $service->configured()) {
+                    return;
+                }
+
+                try {
+                    $tracking = $service->getTracking($vendorOrder->internal_reference, $vendorOrder->vendor_external_order_id);
+                } catch (\Throwable $e) {
+                    Log::warning('Tracking sync failed', ['vendor_order_id' => $vendorOrder->id, 'message' => $e->getMessage()]);
+
+                    return;
+                }
+
+                if ($tracking !== null && $this->recordTracking($vendorOrder, $tracking)) {
+                    $updated++;
+                }
+            });
+
+        return $updated;
+    }
+
+    /**
+     * Saves status/tracking onto a vendor order — from the sync above or
+     * typed in by an admin. A tracking number appearing for the first time
+     * marks it shipped and emails the customer exactly once.
+     *
+     * @param  array{vendor_status?: ?string, tracking_number?: ?string, carrier?: ?string, tracking_url?: ?string}  $tracking
+     */
+    public function recordTracking(VendorOrder $vendorOrder, array $tracking): bool
+    {
+        $changes = collect($tracking)
+            ->only(['vendor_status', 'tracking_number', 'carrier', 'tracking_url'])
+            ->filter(fn ($value) => filled($value))
+            ->map(fn ($value) => trim((string) $value))
+            ->all();
+
+        if (filled($changes['tracking_number'] ?? null) && ! $vendorOrder->shipped_at) {
+            $changes['shipped_at'] = now();
+        }
+
+        $vendorOrder->fill($changes);
+
+        if (! $vendorOrder->isDirty()) {
+            return false;
+        }
+
+        $vendorOrder->save();
+
+        if (filled($vendorOrder->tracking_number)) {
+            $won = VendorOrder::where('id', $vendorOrder->id)->whereNull('tracking_notified_at')->update(['tracking_notified_at' => now()]);
+
+            if ($won) {
+                Mail::to($vendorOrder->order->email)->queue(new OrderTrackingMail($vendorOrder->order, $vendorOrder->refresh()));
+            }
+        }
+
+        return true;
     }
 
     public function submitVendorOrder(VendorOrder $vendorOrder): void

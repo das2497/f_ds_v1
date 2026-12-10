@@ -521,6 +521,40 @@ class CJService
     }
 
     /**
+     * Status + tracking for one submitted order, via CJ's
+     * `/shopping/order/getOrderDetail` — its `orderId` param takes either
+     * CJ's own order ID or our custom order number, so orders submitted
+     * before we stored CJ's ID (the empty "External Ref" ones) still
+     * resolve by internal_reference. Null when CJ can't be reached or
+     * doesn't know the order.
+     *
+     * @return array{vendor_status: ?string, tracking_number: ?string, carrier: ?string, tracking_url: ?string}|null
+     */
+    public function getTracking(string $internalReference, ?string $externalOrderId = null): ?array
+    {
+        try {
+            $response = $this->client()->get('/shopping/order/getOrderDetail', [
+                'orderId' => filled($externalOrderId) ? $externalOrderId : $internalReference,
+            ]);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $order = $response->json('data');
+
+        if ($response->json('result') !== true || ! is_array($order)) {
+            return null;
+        }
+
+        return [
+            'vendor_status' => filled($order['orderStatus'] ?? null) ? (string) $order['orderStatus'] : null,
+            'tracking_number' => filled($order['trackNumber'] ?? null) ? (string) $order['trackNumber'] : null,
+            'carrier' => collect([$order['trackingProvider'] ?? null, $order['logisticName'] ?? null])->first(fn ($value) => filled($value)),
+            'tracking_url' => filled($order['trackingUrl'] ?? null) ? (string) $order['trackingUrl'] : null,
+        ];
+    }
+
+    /**
      * Live freight quote for the configured logisticName (the same method
      * createOrder() submits with), via CJ's `/logistic/freightCalculate`.
      * That endpoint only accepts CJ's own `vid`, while we store CJ's

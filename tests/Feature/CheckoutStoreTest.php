@@ -107,4 +107,26 @@ class CheckoutStoreTest extends TestCase
 
         $this->assertSame($designData, $order->items->first()->design_data);
     }
+
+    /**
+     * CJ rejects street addresses under 5 characters (e.g. "No 8") after
+     * the customer has already paid, so checkout must stop them first.
+     */
+    public function test_a_street_address_shorter_than_five_characters_is_rejected(): void
+    {
+        $cart = Cart::create(['session_id' => 'short-address-session']);
+
+        $this->withCookie('cart_token', 'short-address-session')->post(route('checkout.store'), [
+            'email' => 'customer@example.com',
+            'shipping_name' => 'Jane Doe',
+            'shipping_address_line1' => 'No 8',
+            'shipping_city' => 'New York',
+            'shipping_state' => 'NY',
+            'shipping_zip' => '10001',
+            'shipping_method' => 'standard',
+        ])->assertSessionHasErrors('shipping_address_line1');
+
+        $this->assertSame(0, Order::count());
+        $this->assertNotNull($cart);
+    }
 }

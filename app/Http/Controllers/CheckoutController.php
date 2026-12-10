@@ -70,7 +70,10 @@ class CheckoutController extends Controller
             'email' => ['required', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
             'shipping_name' => ['required', 'string', 'max:255'],
-            'shipping_address_line1' => ['required', 'string', 'max:255'],
+            // CJ rejects an order whose street address is under 5 characters
+            // (code 1603000, "Please enter 5-255 characters") — caught here so
+            // the customer fixes it, instead of a paid order failing at CJ.
+            'shipping_address_line1' => ['required', 'string', 'min:5', 'max:255'],
             'shipping_address_line2' => ['nullable', 'string', 'max:255'],
             'shipping_city' => ['required', 'string', 'max:100'],
             'shipping_state' => ['required', 'string', 'size:2'],

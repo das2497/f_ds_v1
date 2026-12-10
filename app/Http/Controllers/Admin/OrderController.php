@@ -63,6 +63,26 @@ class OrderController extends Controller
     }
 
     /**
+     * Manual tracking entry, for when the vendor sync can't fetch it (or
+     * got it wrong). Same save path as the sync, so the customer's
+     * "shipped" email still goes out exactly once.
+     */
+    public function updateTracking(Request $request, VendorOrder $vendorOrder, FulfillmentEngine $engine): RedirectResponse
+    {
+        $validated = $request->validate([
+            'tracking_number' => ['required', 'string', 'max:100'],
+            'carrier' => ['nullable', 'string', 'max:100'],
+            'tracking_url' => ['nullable', 'url:https', 'max:1000'],
+        ]);
+
+        $engine->recordTracking($vendorOrder, $validated);
+
+        AuditLog::record('Tracking Updated', "Order #{$vendorOrder->order->order_number} · {$vendorOrder->internal_reference}");
+
+        return back()->with('status', 'Tracking saved.');
+    }
+
+    /**
      * Super-admin override for the 2-hour cancellation hold: ends the hold
      * now and submits to the vendor straight away instead of waiting for
      * the scheduled run. The release is done under a row lock with the

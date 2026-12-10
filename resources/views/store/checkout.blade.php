@@ -45,7 +45,7 @@
                         </div>
                         <div class="col-12">
                             <label class="form-label small">Address Line 1</label>
-                            <input type="text" name="shipping_address_line1" class="form-control" value="{{ old('shipping_address_line1') }}" placeholder="Street address" required>
+                            <input type="text" name="shipping_address_line1" class="form-control" value="{{ old('shipping_address_line1') }}" placeholder="Street address" minlength="5" maxlength="255" required>
                         </div>
                         <div class="col-12">
                             <label class="form-label small">Address Line 2 <span class="text-muted-slate">(optional)</span></label>

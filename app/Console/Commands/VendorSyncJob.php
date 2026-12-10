@@ -20,6 +20,10 @@ class VendorSyncJob extends Command
 
         $this->info("Processed {$count} order(s) past their hold window.");
 
+        $tracked = $engine->syncTracking();
+
+        $this->info("Updated status/tracking on {$tracked} vendor order(s).");
+
         return self::SUCCESS;
     }
 }

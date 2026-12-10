@@ -88,8 +88,25 @@
         <div class="col-md-6">
           <div class="card-surface p-4 h-100">
             <h6 class="mb-2">Tracking</h6>
-            <p class="small text-muted-slate mb-2">Tracking will appear here once your order ships.</p>
-            <a href="#" class="btn btn-sm btn-outline-secondary disabled">Track Package</a>
+            @php($shipments = $order->vendorOrders->filter(fn ($vendorOrder) => filled($vendorOrder->tracking_number)))
+            @forelse ($shipments as $shipment)
+              <div class="{{ $loop->last ? '' : 'mb-3' }}">
+                <div class="small">
+                  @if ($shipments->count() > 1)<span class="text-muted-slate">Package {{ $loop->iteration }}:</span>@endif
+                  {{ $shipment->carrier ? $shipment->carrier.' · ' : '' }}<strong>{{ $shipment->tracking_number }}</strong>
+                </div>
+                @if ($shipment->shipped_at)
+                  <div class="small text-muted-slate mb-2">Shipped {{ $shipment->shipped_at->format('F j, Y') }}</div>
+                @endif
+                <a href="{{ $shipment->trackingLink() }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">Track Package <i class="bi bi-box-arrow-up-right"></i></a>
+              </div>
+            @empty
+              <p class="small text-muted-slate mb-2">Tracking will appear here once your order ships.</p>
+              <button type="button" class="btn btn-sm btn-outline-secondary" disabled>Track Package</button>
+            @endforelse
+            @if ($shipments->isNotEmpty() && $shipments->count() < $order->vendorOrders->count())
+              <p class="small text-muted-slate mt-2 mb-0">Other items in this order will get their own tracking once they ship.</p>
+            @endif
           </div>
         </div>
       </div>
