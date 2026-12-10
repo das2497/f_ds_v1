@@ -199,6 +199,7 @@
                                 'existingDesign' => $candidate->design_data[$variant['vendor_sku']] ?? [],
                                 'referenceImage' => $variant['image'] ?? $candidate->preview_image_url,
                                 'extraFields' => ['vendor_sku' => $variant['vendor_sku']],
+                                'mockupUrl' => route('admin.candidates.mockup', $candidate),
                             ])
                         @endif
                     @endforeach

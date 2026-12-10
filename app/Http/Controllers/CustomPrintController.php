@@ -71,7 +71,7 @@ class CustomPrintController extends Controller
         // page, and the print-area size for a given Printful catalog
         // product essentially never changes.
         return Cache::remember(
-            "printful:printfile-template:{$externalId}",
+            "printful:printfile-template:v2:{$externalId}",
             now()->addDay(),
             fn () => $this->printful->getPrintfileTemplate($externalId),
         );

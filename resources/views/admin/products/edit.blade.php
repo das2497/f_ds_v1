@@ -209,6 +209,8 @@
                             'saveUrl' => route('admin.product-variants.design.update', $variant),
                             'placements' => $designPlacements,
                             'existingDesign' => $variant->design_data ?? [],
+                            'mockupUrl' => route('admin.product-variants.mockup', $variant),
+                            'mockupImageUrl' => route('admin.product-variants.mockup-image', $variant),
                             'referenceImage' => $variant->image ?? ($product->images[0] ?? null),
                             'extraFields' => [],
                         ])

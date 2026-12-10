@@ -79,7 +79,8 @@ export class DesignStudio {
 
     render() {
         const tabs = this.placementKeys.map((key) => `<button type="button" class="btn btn-sm js-ds-placement" data-placement="${key}">${escapeHtml(this.placementLabel(key))}</button>`).join('');
-        const rail = PANELS.map((p) => `<button type="button" class="ds-rail__btn js-ds-rail" data-panel="${p.id}"><i class="bi ${p.icon}"></i>${p.label}</button>`).join('');
+        const panels = this.options.mockupUrl ? [...PANELS, { id: 'mockup', icon: 'bi-image', label: 'Mockup' }] : PANELS;
+        const rail = panels.map((p) => `<button type="button" class="ds-rail__btn js-ds-rail" data-panel="${p.id}"><i class="bi ${p.icon}"></i>${p.label}</button>`).join('');
 
         this.root.innerHTML = '';
         this.app = el(`
@@ -103,18 +104,22 @@ export class DesignStudio {
                         <div class="ds-toolbar js-ds-toolbar"></div>
                         <div class="ds-stage js-ds-stage">
                             <div class="ds-artboard js-ds-artboard">
-                                ${this.options.referenceImage ? `<img class="ds-artboard__ref js-ds-ref js-design-reference" src="${escapeHtml(this.options.referenceImage)}" alt="">` : ''}
+                                ${this.options.referenceImage ? `<img class="ds-artboard__ref js-ds-ref js-design-reference" src="${escapeHtml(this.options.referenceImage)}" alt="" style="display:none">` : ''}
                                 <canvas class="js-ds-canvas"></canvas>
                                 <div class="ds-artboard__outline"></div>
                                 <div class="ds-guide ds-guide--v js-ds-guide-v"></div>
                                 <div class="ds-guide ds-guide--h js-ds-guide-h"></div>
                             </div>
                         </div>
+                        <div class="ds-mockup-view js-ds-mockup-view" style="display:none">
+                            <button type="button" class="btn btn-sm btn-light ds-mockup-view__close js-ds-mockup-close"><i class="bi bi-x-lg"></i> Back to editor</button>
+                            <img alt="Mockup" class="js-ds-mockup-img">
+                        </div>
                         <div class="ds-footer">
                             <span class="js-ds-printarea text-muted-slate"></span>
                             <span class="js-ds-dpi"></span>
                             <div class="ms-auto d-flex align-items-center gap-2">
-                                ${this.options.referenceImage ? '<label class="form-check form-switch mb-0 small"><input class="form-check-input js-ds-toggle-ref" type="checkbox" checked> Product</label>' : ''}
+                                ${this.options.referenceImage ? '<label class="form-check form-switch mb-0 small" title="Show the product photo behind the print area (for reference only — it is not aligned to where Printful prints)"><input class="form-check-input js-ds-toggle-ref" type="checkbox"> Product photo</label>' : ''}
                                 <button type="button" class="ds-icon-btn js-ds-zoom-out" title="Zoom out"><i class="bi bi-dash-lg"></i></button>
                                 <input type="range" class="form-range js-ds-zoom" min="25" max="300" step="5" value="100">
                                 <button type="button" class="ds-icon-btn js-ds-zoom-in" title="Zoom in"><i class="bi bi-plus-lg"></i></button>
@@ -143,6 +148,7 @@ export class DesignStudio {
         this.$('.js-ds-zoom-in').addEventListener('click', () => this.setZoom(this.userZoom + 0.1));
         this.$('.js-ds-zoom-out').addEventListener('click', () => this.setZoom(this.userZoom - 0.1));
         this.$('.js-ds-zoom-fit').addEventListener('click', () => this.setZoom(1));
+        this.$('.js-ds-mockup-close').addEventListener('click', () => { this.$('.js-ds-mockup-view').style.display = 'none'; });
         this.$('.js-ds-toggle-ref')?.addEventListener('change', (e) => { this.$('.js-ds-ref').style.display = e.target.checked ? '' : 'none'; });
 
         // On phones the panel overlays the canvas, so start with it closed.
@@ -202,7 +208,8 @@ export class DesignStudio {
         });
 
         const spec = this.spec;
-        this.$('.js-ds-printarea').textContent = `Print area ${Number(spec.width).toLocaleString()} × ${Number(spec.height).toLocaleString()} px${spec.dpi ? ` @ ${spec.dpi} DPI` : ''}`;
+        const inches = spec.dpi ? ` (${(spec.width / spec.dpi).toFixed(2)}″ × ${(spec.height / spec.dpi).toFixed(2)}″)` : '';
+        this.$('.js-ds-printarea').textContent = `Print area ${Number(spec.width).toLocaleString()} × ${Number(spec.height).toLocaleString()} px${spec.dpi ? ` @ ${spec.dpi} DPI` : ''}${inches}`;
 
         await this.load(this.state[key].json);
         this.fitZoom();
@@ -347,10 +354,126 @@ export class DesignStudio {
         this.app.querySelectorAll('.js-ds-rail').forEach((btn) => btn.classList.toggle('active', btn.dataset.panel === id));
         this.$('.ds-body').classList.add('panel-open');
 
-        const builders = { uploads: () => this.buildUploadsPanel(), text: () => this.buildTextPanel(), fill: () => this.buildFillPanel(), layers: () => this.buildLayersPanel() };
+        const builders = { uploads: () => this.buildUploadsPanel(), text: () => this.buildTextPanel(), fill: () => this.buildFillPanel(), layers: () => this.buildLayersPanel(), mockup: () => this.buildMockupPanel() };
         this.panelEl.innerHTML = '';
         builders[id]();
         this.fitZoom();
+    }
+
+    buildMockupPanel() {
+        const panel = el(`
+            <div>
+                <h6>Mockup</h6>
+                <p class="small text-muted-slate">Printful renders this variant with your saved design on its own product photos — the most accurate preview of the printed product. Unsaved changes are saved first.</p>
+                <button type="button" class="btn btn-sm btn-accent w-100 js-ds-mockup-generate"><i class="bi bi-magic"></i> Generate mockup</button>
+                <p class="small mt-2 mb-2 js-ds-mockup-status"></p>
+                <div class="d-grid gap-2 js-ds-mockup-list"></div>
+            </div>`);
+        this.panelEl.appendChild(panel);
+        panel.querySelector('.js-ds-mockup-generate').addEventListener('click', () => this.generateMockup());
+        this.renderMockups();
+    }
+
+    setMockupStatus(message, tone = 'text-muted-slate') {
+        const status = this.panelEl.querySelector('.js-ds-mockup-status');
+        if (status) {
+            status.textContent = message;
+            status.className = `small mt-2 mb-2 js-ds-mockup-status ${tone}`;
+        }
+    }
+
+    async requestJson(url, options = {}) {
+        const response = await fetch(url, {
+            ...options,
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': this.options.csrfToken, ...(options.headers || {}) },
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data?.message || `HTTP ${response.status}`);
+        }
+        return data;
+    }
+
+    async generateMockup() {
+        const button = this.panelEl.querySelector('.js-ds-mockup-generate');
+        if (this.mockupBusy) {
+            return;
+        }
+        this.mockupBusy = true;
+        if (button) { button.disabled = true; }
+
+        try {
+            if (Object.values(this.state).some((s) => s.dirty)) {
+                this.setMockupStatus('Saving your design first…');
+                if (!(await this.save())) {
+                    throw new Error('the design could not be saved.');
+                }
+            }
+            this.setMockupStatus('Asking Printful for a mockup…');
+            const { task_key: taskKey } = await this.requestJson(this.options.mockupUrl, {
+                method: 'POST',
+                body: JSON.stringify({ ...this.options.extraFields }),
+            });
+
+            // Printful renders asynchronously — usually a few seconds.
+            for (let attempt = 0; attempt < 30; attempt++) {
+                await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 2500 : 3000));
+                const task = await this.requestJson(`${this.options.mockupStatusUrl}?task_key=${encodeURIComponent(taskKey)}`);
+                if (task.status === 'completed') {
+                    this.mockups = { taskKey, items: task.mockups.map((m) => ({ ...m, added: false })) };
+                    this.renderMockups();
+                    this.setMockupStatus(task.mockups.length ? 'Done — click a mockup to view it large.' : 'Printful returned no mockups for this product.', task.mockups.length ? 'text-success' : 'text-danger');
+                    return;
+                }
+                if (task.status === 'failed' || task.error) {
+                    throw new Error(task.error || 'Printful could not render the mockup.');
+                }
+                this.setMockupStatus(`Printful is rendering… (${(attempt + 1) * 3}s)`);
+            }
+            throw new Error('Printful is taking too long — try again in a minute.');
+        } catch (error) {
+            this.setMockupStatus(`Mockup failed: ${error.message}`, 'text-danger');
+        } finally {
+            this.mockupBusy = false;
+            const current = this.panelEl.querySelector('.js-ds-mockup-generate');
+            if (current) { current.disabled = false; }
+        }
+    }
+
+    renderMockups() {
+        const list = this.panelEl.querySelector('.js-ds-mockup-list');
+        if (!list || !this.mockups) {
+            return;
+        }
+        list.innerHTML = '';
+        this.mockups.items.forEach((mockup, index) => {
+            const card = el(`
+                <div class="ds-mockup-card">
+                    <button type="button" class="ds-mockup-card__img js-view" title="View large"><img src="${escapeHtml(mockup.url)}" alt="${escapeHtml(mockup.title)}"></button>
+                    <div class="d-flex align-items-center justify-content-between gap-2 mt-1">
+                        <span class="small text-truncate">${escapeHtml(mockup.title)}</span>
+                        ${this.options.mockupImageUrl ? `<button type="button" class="btn btn-sm ${mockup.added ? 'btn-outline-success' : 'btn-outline-secondary'} js-add" ${mockup.added ? 'disabled' : ''}>${mockup.added ? '<i class="bi bi-check2"></i> Added' : '<i class="bi bi-plus-lg"></i> Product photos'}</button>` : ''}
+                    </div>
+                </div>`);
+            card.querySelector('.js-view').addEventListener('click', () => {
+                this.$('.js-ds-mockup-img').src = mockup.url;
+                this.$('.js-ds-mockup-view').style.display = '';
+            });
+            card.querySelector('.js-add')?.addEventListener('click', async (e) => {
+                const btn = e.currentTarget;
+                btn.disabled = true;
+                try {
+                    await this.requestJson(this.options.mockupImageUrl, { method: 'POST', body: JSON.stringify({ task_key: this.mockups.taskKey, index }) });
+                    mockup.added = true;
+                    this.renderMockups();
+                    this.setMockupStatus('Added to the product photos. Reload the edit page to see it in the gallery.', 'text-success');
+                } catch (error) {
+                    btn.disabled = false;
+                    this.setMockupStatus(`Could not add it: ${error.message}`, 'text-danger');
+                }
+            });
+            list.appendChild(card);
+        });
     }
 
     closePanel() {
@@ -989,8 +1112,10 @@ export class DesignStudio {
             });
             this.updateStatus('Saved', 'text-success');
             this.options.onSaved?.(this.state);
+            return true;
         } catch (error) {
             this.updateStatus(`Could not save: ${error.message}`, 'text-danger');
+            return false;
         } finally {
             saveBtn.disabled = false;
         }

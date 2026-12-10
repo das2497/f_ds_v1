@@ -66,3 +66,11 @@
 .ds-summary__preview { position: relative; width: 132px; aspect-ratio: 3 / 4; border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; background: #F8FAFC; }
 .ds-summary__preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ds-summary__preview span { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: rgba(15, 23, 42, .7); color: #fff; border-radius: 4px; padding: 1px 6px; }
+
+/* Admin mockup preview (Printful mockup generator). */
+.ds-main { position: relative; }
+.ds-mockup-card__img { display: block; width: 100%; padding: 0; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; background: #fff; }
+.ds-mockup-card__img img { display: block; width: 100%; height: auto; }
+.ds-mockup-view { position: absolute; inset: 0; z-index: 20; background: var(--color-bg, #F8FAFC); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.ds-mockup-view img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 30px rgba(15, 23, 42, .15); }
+.ds-mockup-view__close { position: absolute; top: 12px; left: 12px; }

@@ -38,6 +38,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 uploadUrl: root.dataset.uploadUrl,
                 referenceImage: root.dataset.referenceImage || null,
                 extraFields: extraFields,
+                mockupUrl: root.dataset.mockupUrl || null,
+                mockupStatusUrl: root.dataset.mockupStatusUrl || null,
+                mockupImageUrl: root.dataset.mockupImageUrl || null,
                 csrfToken: csrfToken,
                 onClose: function () {
                     window.bootstrap.Modal.getOrCreateInstance(modal).hide();

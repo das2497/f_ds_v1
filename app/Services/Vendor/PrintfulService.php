@@ -4,6 +4,7 @@ namespace App\Services\Vendor;
 
 use App\Exceptions\VendorApiException;
 use App\Models\AppSetting;
+use App\Services\Design\DesignCanvasService;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -170,6 +171,13 @@ class PrintfulService
         $templates = [];
 
         foreach ($placements as $placement) {
+            // Only placements the design save endpoint and order mapping
+            // support (see DesignCanvasService::PLACEMENTS) — offering e.g.
+            // a sleeve tab in the editor would just fail on save.
+            if (! in_array($placement, DesignCanvasService::PLACEMENTS, true)) {
+                continue;
+            }
+
             $printfile = $printfiles->get($variantPlacements[$placement] ?? null);
 
             if (! $printfile) {
@@ -281,6 +289,89 @@ class PrintfulService
         ]);
 
         return $response->json('result', []);
+    }
+
+    /**
+     * Starts a Printful mockup-generator task rendering this variant with
+     * its saved print files. Each print file already is exactly its
+     * placement's print area (see design-studio.js), so it is positioned
+     * to fill the whole area.
+     *
+     * Printful rate-limits this endpoint hard (2–10 tasks a minute), so
+     * it is only called on an explicit admin request.
+     *
+     * @param  array<string, array{print_file_url?: string|null, width?: int, height?: int}>  $designData
+     */
+    public function createMockupTask(string $catalogProductId, string $variantId, array $designData): string
+    {
+        $files = [];
+
+        foreach ($designData as $placement => $entry) {
+            if (empty($entry['print_file_url']) || empty($entry['width']) || empty($entry['height'])) {
+                continue;
+            }
+
+            $files[] = [
+                'placement' => $placement,
+                'image_url' => url($entry['print_file_url']),
+                'position' => [
+                    'area_width' => (int) $entry['width'],
+                    'area_height' => (int) $entry['height'],
+                    'width' => (int) $entry['width'],
+                    'height' => (int) $entry['height'],
+                    'top' => 0,
+                    'left' => 0,
+                ],
+            ];
+        }
+
+        $response = $this->client()->post("/mockup-generator/create-task/{$catalogProductId}", [
+            'variant_ids' => [(int) $variantId],
+            'format' => 'jpg',
+            'width' => 1000,
+            'files' => $files,
+        ]);
+
+        $taskKey = $response->json('result.task_key');
+
+        if (! $taskKey) {
+            throw new VendorApiException('Printful did not return a mockup task.');
+        }
+
+        return (string) $taskKey;
+    }
+
+    /**
+     * @return array{status: string, error: ?string, mockups: array<int, array{placement: string, title: string, url: string}>}
+     */
+    public function getMockupTask(string $taskKey): array
+    {
+        $result = $this->client()->get('/mockup-generator/task', ['task_key' => $taskKey])->json('result', []);
+
+        $mockups = [];
+
+        foreach ($result['mockups'] ?? [] as $mockup) {
+            $placement = (string) ($mockup['placement'] ?? '');
+            $label = $mockup['display_name'] ?? ucfirst(str_replace('_', ' ', $placement));
+
+            // Printful's docs show the main image both as a top-level
+            // `mockup_url` and only inside `extra[]` — accept either.
+            if (! empty($mockup['mockup_url'])) {
+                $mockups[] = ['placement' => $placement, 'title' => (string) $label, 'url' => (string) $mockup['mockup_url']];
+            }
+
+            foreach ($mockup['extra'] ?? [] as $extra) {
+                if (! empty($extra['url'])) {
+                    $mockups[] = ['placement' => $placement, 'title' => (string) ($extra['title'] ?? $label), 'url' => (string) $extra['url']];
+                }
+            }
+        }
+
+        return [
+            'status' => (string) ($result['status'] ?? 'pending'),
+            'error' => filled($result['error'] ?? null) ? (string) $result['error'] : null,
+            'mockups' => $mockups,
+        ];
     }
 
     private function client()

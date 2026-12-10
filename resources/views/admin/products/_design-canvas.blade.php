@@ -19,6 +19,8 @@
       $existingDesign  array    previously saved design_data, keyed by placement
       $referenceImage  ?string  product photo shown behind the print area (never exported)
       $extraFields     array    extra key => value fields posted alongside the save (e.g. vendor_sku)
+      $mockupUrl       ?string  endpoint that starts a Printful mockup from the saved design (enables the Mockup panel)
+      $mockupImageUrl  ?string  endpoint that adds a finished mockup to the product's photos (published products only)
 --}}
 <div class="modal fade js-design-canvas-modal" id="{{ $modalId }}" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
     <div class="modal-dialog modal-fullscreen">
@@ -28,7 +30,10 @@
                  data-save-url="{{ $saveUrl }}"
                  data-upload-url="{{ route('admin.product-designs.upload-image') }}"
                  data-reference-image="{{ $referenceImage }}"
-                 data-extra-fields="{{ json_encode($extraFields ?? []) }}">
+                 data-extra-fields="{{ json_encode($extraFields ?? []) }}"
+                 data-mockup-url="{{ $mockupUrl ?? '' }}"
+                 data-mockup-status-url="{{ route('admin.product-mockups.status') }}"
+                 data-mockup-image-url="{{ $mockupImageUrl ?? '' }}">
                 <div class="d-flex h-100 align-items-center justify-content-center text-muted-slate">Loading design studio…</div>
             </div>
             <script type="application/json" class="js-design-config">{!! json_encode(['placements' => $placements, 'existingDesign' => $existingDesign]) !!}</script>

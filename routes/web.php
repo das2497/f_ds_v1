@@ -19,6 +19,7 @@ use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\ProductDesignController;
+use App\Http\Controllers\Admin\ProductMockupController;
 use App\Http\Controllers\Admin\ProductSheetDeleteController;
 use App\Http\Controllers\Admin\ProductSheetImportController;
 use App\Http\Controllers\Admin\RefundController as AdminRefundController;
@@ -122,6 +123,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('/product-designs/upload-image', [ProductDesignController::class, 'uploadImage'])->name('product-designs.upload-image');
     Route::put('/product-candidates/{candidate}/design', [ProductDesignController::class, 'updateCandidate'])->name('candidates.design.update');
     Route::put('/product-variants/{variant}/design', [ProductDesignController::class, 'updateVariant'])->name('product-variants.design.update');
+    Route::post('/product-variants/{variant}/mockup', [ProductMockupController::class, 'variant'])->middleware('throttle:10,1')->name('product-variants.mockup');
+    Route::post('/product-variants/{variant}/mockup-image', [ProductMockupController::class, 'addToProduct'])->name('product-variants.mockup-image');
+    Route::post('/product-candidates/{candidate}/mockup', [ProductMockupController::class, 'candidate'])->middleware('throttle:10,1')->name('candidates.mockup');
+    Route::get('/product-mockups/task', [ProductMockupController::class, 'status'])->name('product-mockups.status');
     Route::delete('/product-variants/{variant}', [AdminProductController::class, 'destroyVariant'])->name('product-variants.destroy');
 
     Route::get('/products-research-printful', [VendorResearchController::class, 'index'])
