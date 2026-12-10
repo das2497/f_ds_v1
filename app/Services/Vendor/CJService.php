@@ -428,17 +428,28 @@ class CJService
      * own internal_reference (stored as CJ's "remark"/order list filter)
      * is a best-effort secondary check once live credentials exist.
      *
+     * CJ's `/shopping/order/list` does not reliably filter by `orderNum` —
+     * it can hand back the account's latest orders regardless. Blindly
+     * taking `list.0` (the prior behavior) treated some *other* order as
+     * "already submitted", so a brand-new order was marked Recovered and
+     * never actually created at CJ. Only an exact `orderNum` match counts.
+     *
      * @return array<string, mixed>|null
      */
     public function findOrderByExternalId(string $internalReference): ?array
     {
         try {
-            $response = $this->client()->get('/shopping/order/list', ['orderNum' => $internalReference]);
+            $response = $this->client()->get('/shopping/order/list', [
+                'orderNum' => $internalReference,
+                'pageNum' => 1,
+                'pageSize' => 50,
+            ]);
         } catch (\Throwable) {
             return null;
         }
 
-        return $response->json('data.list.0');
+        return collect($response->json('data.list', []))
+            ->first(fn ($order) => is_array($order) && ($order['orderNum'] ?? $order['orderNumber'] ?? null) === $internalReference);
     }
 
     /**

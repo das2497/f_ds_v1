@@ -170,6 +170,12 @@
                                                 @csrf
                                                 <button type="submit" class="btn btn-sm btn-accent">Force Retry</button>
                                             </form>
+                                        @elseif ($vendorOrder->status === 'submitted' && blank($vendorOrder->vendor_external_order_id))
+                                            {{-- Marked submitted but the vendor never gave us an order ID — no proof it reached the vendor. The duplicate check runs again before anything is created. --}}
+                                            <form action="{{ route('admin.vendor-orders.retry', $vendorOrder) }}" method="POST" class="d-inline ms-2" onsubmit="return confirm('No vendor order ID was recorded for this order. Check the vendor dashboard first. Resubmit it now?')">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Resubmit (no vendor order ID)</button>
+                                            </form>
                                         @endif
                                     </div>
                                 </div>

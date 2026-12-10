@@ -194,7 +194,7 @@ class FulfillmentEngine
             );
 
             $vendorOrder->update([
-                'vendor_external_order_id' => (string) ($result['id'] ?? $result['external_id'] ?? ''),
+                'vendor_external_order_id' => (string) ($result['id'] ?? $result['orderId'] ?? $result['external_id'] ?? ''),
                 'status' => 'submitted',
                 'submitted_at' => now(),
             ]);
