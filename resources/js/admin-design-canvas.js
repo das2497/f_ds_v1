@@ -1,109 +1,63 @@
-/* Printful product design canvas (Admin) — place text/images on a print
- * placement and save the result as the artwork Printful prints when a
- * customer orders that variant. See
- * app/Http/Controllers/Admin/ProductDesignController.php for the save
+/* Printful product design studio (Admin) — opens a full-screen editor for
+ * one variant's print artwork and saves it as the file Printful prints.
+ * See app/Http/Controllers/Admin/ProductDesignController.php for the save
  * endpoint and app/Services/Vendor/PrintfulService.php for how the saved
- * `print_file_url` later reaches Printful's order API.
+ * `print_file_url` reaches Printful's order API.
  *
- * Each variant row gets its own modal with its own canvas instance, and a
- * product can have dozens of variants — canvases are only ever built the
- * first time their modal is opened (Bootstrap's `shown.bs.modal`), not
- * upfront for every row on page load.
- *
- * The canvas mechanics themselves (placements, toolbar, Fabric.js wiring,
- * export) live in design-canvas-core.js, shared with the customer-facing
- * canvas on the storefront (customer-design-canvas.js) — only this admin
- * save behavior (PUT straight to the variant/candidate, one placement at a
- * time) is specific to this file.
+ * Each variant row has its own (tiny) modal; the editor itself is only
+ * built the first time that modal is opened, since a product can have
+ * dozens of variants. The editor lives in design-studio.js. The customer
+ * storefront canvas (customer-design-canvas.js) is separate and unchanged.
  */
-import { buildCanvasApp, exportPlacement } from './design-canvas-core.js';
+import { DesignStudio } from './design-studio.js';
 
 document.addEventListener('DOMContentLoaded', function () {
+    var csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+
     document.querySelectorAll('.js-design-canvas-modal').forEach(function (modal) {
+        var studio = null;
+
         modal.addEventListener('shown.bs.modal', function () {
-            if (modal.dataset.designInitialized) {
+            if (studio) {
+                studio.fitZoom();
                 return;
             }
-            modal.dataset.designInitialized = '1';
-            initDesignApp(modal.querySelector('.js-design-canvas-app'));
+
+            var root = modal.querySelector('.js-design-studio');
+            var configEl = modal.querySelector('.js-design-config');
+            var extraFields = {};
+            try {
+                extraFields = JSON.parse(root.dataset.extraFields || '{}');
+            } catch (e) {
+                extraFields = {};
+            }
+
+            studio = new DesignStudio(root, configEl ? JSON.parse(configEl.textContent) : {}, {
+                title: root.dataset.title,
+                saveUrl: root.dataset.saveUrl,
+                uploadUrl: root.dataset.uploadUrl,
+                referenceImage: root.dataset.referenceImage || null,
+                extraFields: extraFields,
+                csrfToken: csrfToken,
+                onClose: function () {
+                    window.bootstrap.Modal.getOrCreateInstance(modal).hide();
+                },
+                onSaved: function () {
+                    var trigger = document.querySelector('[data-bs-target="#' + modal.id + '"]');
+                    if (trigger) {
+                        trigger.classList.remove('btn-outline-secondary');
+                        trigger.classList.add('btn-outline-success');
+                        trigger.innerHTML = '<i class="bi bi-check2-circle"></i> Design';
+                    }
+                },
+            });
+        });
+
+        // The studio keeps unsaved edits per placement; closing would lose them.
+        modal.addEventListener('hide.bs.modal', function (event) {
+            if (studio && studio.isDirty() && !confirm('You have unsaved design changes. Close without saving?')) {
+                event.preventDefault();
+            }
         });
     });
 });
-
-function initDesignApp(app) {
-    var saveUrl = app.dataset.saveUrl;
-    var uploadUrl = app.dataset.uploadUrl;
-    var extraFields = {};
-    try {
-        extraFields = JSON.parse(app.dataset.extraFields || '{}');
-    } catch (e) {
-        extraFields = {};
-    }
-    var csrfToken = document.querySelector('meta[name="csrf-token"]').content;
-    var entries = buildCanvasApp(app, uploadUrl, csrfToken);
-
-    app.querySelectorAll('.js-design-panel').forEach(function (panel) {
-        panel.querySelector('.js-design-save').addEventListener('click', function () {
-            saveDesign(panel, entries[panel.dataset.placement], saveUrl, extraFields, csrfToken);
-        });
-    });
-}
-
-function saveDesign(panel, entry, saveUrl, extraFields, csrfToken) {
-    var placement = panel.dataset.placement;
-    var statusEl = panel.querySelector('.js-design-status');
-    var thumbEl = panel.querySelector('.js-design-saved-thumb');
-    var saveBtn = panel.querySelector('.js-design-save');
-
-    statusEl.textContent = 'Saving…';
-    statusEl.className = 'small text-muted-slate js-design-status';
-    saveBtn.disabled = true;
-
-    var exported;
-    try {
-        exported = exportPlacement(entry);
-    } catch (error) {
-        statusEl.textContent = 'Could not export the design — reload and try again.';
-        statusEl.className = 'small text-danger js-design-status';
-        saveBtn.disabled = false;
-        return;
-    }
-
-    var body = Object.assign({}, extraFields, { placement: placement }, exported);
-
-    fetch(saveUrl, {
-        method: 'PUT',
-        headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'X-CSRF-TOKEN': csrfToken,
-        },
-        body: JSON.stringify(body),
-    })
-        .then(function (response) {
-            if (!response.ok) {
-                return response
-                    .json()
-                    .catch(function () { return {}; })
-                    .then(function (data) {
-                        throw new Error((data && data.message) || ('HTTP ' + response.status));
-                    });
-            }
-            return response.json();
-        })
-        .then(function (data) {
-            statusEl.textContent = 'Saved';
-            statusEl.className = 'small text-success js-design-status';
-            if (thumbEl) {
-                thumbEl.src = data.print_file_url;
-                thumbEl.style.display = '';
-            }
-        })
-        .catch(function (error) {
-            statusEl.textContent = 'Could not save: ' + (error && error.message ? error.message : 'try again.');
-            statusEl.className = 'small text-danger js-design-status';
-        })
-        .finally(function () {
-            saveBtn.disabled = false;
-        });
-}

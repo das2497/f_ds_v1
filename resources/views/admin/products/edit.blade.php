@@ -137,7 +137,11 @@
                                         </td>
                                         @if ($product->source_vendor === 'printful')
                                             <td>
-                                                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#designModal-variant-{{ $variant->id }}"><i class="bi bi-brush"></i> Design</button>
+                                                @if (\App\Models\ProductVariant::designHasPrintFile($variant->design_data))
+                                                    <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#designModal-variant-{{ $variant->id }}" title="Design saved — click to edit"><i class="bi bi-check2-circle"></i> Design</button>
+                                                @else
+                                                    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#designModal-variant-{{ $variant->id }}" title="No design yet — Printful can't print this variant"><i class="bi bi-brush"></i> Add design</button>
+                                                @endif
                                             </td>
                                         @endif
                                         <td>

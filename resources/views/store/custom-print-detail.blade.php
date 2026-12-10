@@ -171,7 +171,6 @@
     // Swapped to the selected color's photo so the design canvas's backdrop
     // always matches the variant the shopper is about to order, not
     // whichever one happened to load first.
-    var referenceImages = document.querySelectorAll('.js-design-reference');
     if (!hiddenInput) return;
 
     function updateStockBadge(inStock) {
@@ -188,7 +187,10 @@
 
     function updateReferenceImage(url) {
       if (!url) return;
-      referenceImages.forEach(function (img) { img.src = url; });
+      // Re-queried each time: the design studio builds its own copy of the
+      // photo lazily, the first time the shopper opens it.
+      document.querySelectorAll('.js-design-reference').forEach(function (img) { img.src = url; });
+      document.querySelectorAll('.js-design-studio').forEach(function (el) { el.dataset.referenceImage = url; });
     }
 
     function colorByKey(key) {

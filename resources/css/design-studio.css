@@ -1,0 +1,68 @@
+/* Design studio (resources/js/design-studio.js) — shared by the admin
+ * product design editor and the customer Custom Prints editor. Uses the
+ * site theme's --color-* tokens so it follows light/dark mode. */
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Lobster&family=Montserrat:wght@400;700;900&family=Oswald:wght@400;700&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:wght@400;700&family=Roboto:wght@400;700&display=swap');
+
+.ds-root { background: var(--color-bg, #F8FAFC); color: var(--color-text, #0F172A); }
+.ds-app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+.ds-header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--color-border); background: var(--color-surface, #fff); }
+.ds-header__title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-body { display: grid; grid-template-columns: 72px 280px 1fr; min-height: 0; }
+.ds-rail { border-right: 1px solid var(--color-border); background: var(--color-surface, #fff); display: flex; flex-direction: column; padding: 8px 6px; gap: 4px; }
+.ds-rail__btn { border: 0; background: transparent; color: inherit; border-radius: 10px; padding: 8px 2px; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ds-rail__btn i { font-size: 20px; }
+.ds-rail__btn:hover { background: rgba(37, 99, 235, .08); }
+.ds-rail__btn.active { background: var(--color-accent, #2563EB); color: #fff; }
+.ds-panel { border-right: 1px solid var(--color-border); background: var(--color-surface, #fff); overflow-y: auto; padding: 16px; }
+.ds-panel h6 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-muted, #64748B); margin-bottom: 12px; }
+.ds-main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 0; }
+.ds-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--color-border); background: var(--color-surface, #fff); min-height: 52px; }
+.ds-toolbar .btn { white-space: nowrap; }
+.ds-toolbar .vr { align-self: stretch; }
+.ds-stage { position: relative; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 32px; background-image: radial-gradient(rgba(100, 116, 139, .18) 1px, transparent 1px); background-size: 16px 16px; }
+.ds-artboard { position: relative; flex: none; box-shadow: 0 10px 30px rgba(15, 23, 42, .12); background: #fff; }
+.ds-artboard__ref { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.ds-artboard__outline { position: absolute; inset: 0; outline: 2px dashed rgba(37, 99, 235, .75); outline-offset: 0; pointer-events: none; z-index: 3; }
+.ds-artboard .canvas-container { position: relative; z-index: 2; }
+.ds-guide { position: absolute; background: #EC4899; pointer-events: none; z-index: 4; display: none; }
+.ds-guide--v { top: 0; bottom: 0; width: 1px; left: 50%; }
+.ds-guide--h { left: 0; right: 0; height: 1px; top: 50%; }
+.ds-footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--color-border); background: var(--color-surface, #fff); font-size: 13px; }
+.ds-footer input[type=range] { width: 160px; }
+.ds-layer { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; margin-bottom: 6px; cursor: pointer; font-size: 13px; }
+.ds-layer.active { border-color: var(--color-accent, #2563EB); box-shadow: 0 0 0 2px rgba(37, 99, 235, .2); }
+.ds-layer__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-layer__thumb { width: 32px; height: 32px; object-fit: contain; border-radius: 4px; background: #F1F5F9; display: flex; align-items: center; justify-content: center; }
+.ds-icon-btn { border: 0; background: transparent; color: inherit; padding: 2px 4px; border-radius: 6px; }
+.ds-icon-btn:hover { background: rgba(100, 116, 139, .15); }
+.ds-upload-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ds-upload-grid button { border: 1px solid var(--color-border); border-radius: 8px; background: #F8FAFC; aspect-ratio: 1; padding: 4px; }
+.ds-upload-grid img { width: 100%; height: 100%; object-fit: contain; }
+.ds-dropzone { border: 2px dashed var(--color-border); border-radius: 12px; padding: 20px 12px; text-align: center; cursor: pointer; margin-bottom: 16px; }
+.ds-dropzone.dragover { border-color: var(--color-accent, #2563EB); background: rgba(37, 99, 235, .06); }
+.ds-text-preset { display: block; width: 100%; text-align: left; border: 1px solid var(--color-border); border-radius: 8px; background: transparent; color: inherit; padding: 10px 12px; margin-bottom: 8px; }
+.ds-swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.ds-swatches button { aspect-ratio: 1; border-radius: 6px; border: 1px solid var(--color-border); }
+.ds-dpi-warn { color: #B45309; }
+@media (max-width: 991.98px) {
+    .ds-body { grid-template-columns: 60px 1fr; }
+    .ds-panel { display: none; }
+    .ds-body.panel-open { grid-template-columns: 60px 240px 1fr; }
+    .ds-body.panel-open .ds-panel { display: block; }
+}
+@media (max-width: 575.98px) {
+    .ds-body { position: relative; }
+    .ds-body.panel-open { grid-template-columns: 60px 1fr; }
+    .ds-body.panel-open .ds-panel { position: absolute; left: 60px; top: 0; bottom: 0; width: min(280px, calc(100% - 60px)); z-index: 10; box-shadow: 8px 0 24px rgba(15, 23, 42, .18); }
+    .ds-header { flex-wrap: wrap; padding: 8px 10px; }
+    .ds-header__title { display: none; }
+    .ds-stage { padding: 16px; }
+    .ds-footer { flex-wrap: wrap; gap: 6px; }
+    .ds-footer input[type=range] { width: 100px; }
+}
+
+/* Customer Custom Prints page: summary card that opens the studio. */
+.ds-summary__previews { display: flex; flex-wrap: wrap; gap: 12px; }
+.ds-summary__preview { position: relative; width: 132px; aspect-ratio: 3 / 4; border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; background: #F8FAFC; }
+.ds-summary__preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ds-summary__preview span { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: rgba(15, 23, 42, .7); color: #fff; border-radius: 4px; padding: 1px 6px; }

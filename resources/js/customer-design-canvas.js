@@ -1,35 +1,95 @@
-/* Customer-facing print design canvas — a shopper places their own text/
- * images on a customizable product's print placements, then "Add to Cart"
- * exports every placement, uploads each to
+/* Customer-facing print design studio — a shopper designs their own
+ * artwork for a customizable product in the full-screen studio
+ * (design-studio.js, 'customer' mode). "Add to Cart" then exports every
+ * placement that has content, uploads each to
  * App\Http\Controllers\CustomerDesignController::saveDesign(), and bundles
  * the results into the `design_data` hidden field CartController::store()
- * reads. Unlike the admin canvas (admin-design-canvas.js), there's no
- * per-placement "Save" button here and nothing is persisted to a row until
- * the whole product is actually added to the cart — see
- * design-canvas-core.js for the canvas mechanics shared with the admin
- * version.
+ * reads. Nothing is persisted until the product is actually added to the
+ * cart. The admin product editor (admin-design-canvas.js) uses the same
+ * studio in 'admin' mode.
  */
-import { buildCanvasApp, exportPlacement, hasContent } from './design-canvas-core.js';
+import { DesignStudio } from './design-studio.js';
 
 document.addEventListener('DOMContentLoaded', function () {
     var app = document.querySelector('.js-customer-design-app');
-    if (!app) {
-        return;
-    }
-
-    var saveUrl = app.dataset.saveUrl;
-    var uploadUrl = app.dataset.uploadUrl;
-    var csrfToken = document.querySelector('meta[name="csrf-token"]').content;
-    var entries = buildCanvasApp(app, uploadUrl, csrfToken);
-
+    var modal = document.getElementById('customerDesignStudio');
     var form = document.getElementById('addToCartForm');
     var designInput = document.getElementById('designDataInput');
-    var statusEl = app.querySelector('.js-customer-design-status');
-    if (!form || !designInput) {
+    if (!app || !modal || !form || !designInput) {
         return;
     }
 
+    // The studio's inputs must not live inside the add-to-cart form (Enter
+    // in one would submit it), so the modal is moved out to <body>.
+    document.body.appendChild(modal);
+
+    var saveUrl = app.dataset.saveUrl;
+    var csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+    var statusEl = app.querySelector('.js-customer-design-status');
+    var previewsEl = app.querySelector('.js-design-previews');
+    var openLabel = app.querySelector('.js-design-open-label');
+    var studio = null;
     var ready = false;
+
+    modal.addEventListener('shown.bs.modal', function () {
+        if (studio) {
+            studio.fitZoom();
+            return;
+        }
+        var root = modal.querySelector('.js-design-studio');
+        var configEl = modal.querySelector('.js-design-config');
+        studio = new DesignStudio(root, configEl ? JSON.parse(configEl.textContent) : {}, {
+            mode: 'customer',
+            title: root.dataset.title,
+            uploadUrl: root.dataset.uploadUrl,
+            referenceImage: root.dataset.referenceImage || null,
+            csrfToken: csrfToken,
+            onClose: closeStudio,
+            onDone: closeStudio,
+        });
+    });
+
+    modal.addEventListener('hidden.bs.modal', function () {
+        if (studio) {
+            refreshPreviews();
+        }
+    });
+
+    function closeStudio() {
+        window.bootstrap.Modal.getOrCreateInstance(modal).hide();
+    }
+
+    function refreshPreviews() {
+        studio.previews().then(function (previews) {
+            var keys = Object.keys(previews);
+            var reference = modal.querySelector('.js-design-studio').dataset.referenceImage;
+            previewsEl.innerHTML = '';
+            keys.forEach(function (key) {
+                var tile = document.createElement('div');
+                tile.className = 'ds-summary__preview';
+                if (reference) {
+                    var ref = document.createElement('img');
+                    ref.className = 'js-design-reference';
+                    ref.src = reference;
+                    ref.alt = '';
+                    tile.appendChild(ref);
+                }
+                var art = document.createElement('img');
+                art.src = previews[key];
+                art.alt = key + ' design preview';
+                tile.appendChild(art);
+                var label = document.createElement('span');
+                label.textContent = studio.placementLabel(key);
+                tile.appendChild(label);
+                previewsEl.appendChild(tile);
+            });
+            previewsEl.style.display = keys.length ? '' : 'none';
+            openLabel.textContent = keys.length ? 'Edit design' : 'Start designing';
+            if (keys.length) {
+                setStatus('', false);
+            }
+        });
+    }
 
     form.addEventListener('submit', function (event) {
         if (ready) {
@@ -37,89 +97,81 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         event.preventDefault();
 
-        var placements = Object.keys(entries).filter(function (placement) {
-            return hasContent(entries[placement]);
-        });
-
-        if (placements.length === 0) {
-            setStatus('Add some text or artwork to the design before adding it to your cart.', true);
+        if (!studio) {
+            setStatus('Create your design first — tap “Start designing”.', true);
             return;
         }
 
         setStatus('Saving your design…', false);
         toggleSubmitButtons(true);
 
-        Promise.all(placements.map(function (placement) {
-            return saveOnePlacement(placement, entries[placement], saveUrl, csrfToken);
-        }))
+        studio.exportPlacements()
+            .then(function (exported) {
+                var placements = Object.keys(exported);
+                if (placements.length === 0) {
+                    throw new Error('Add some text or artwork to the design before adding it to your cart.');
+                }
+                return Promise.all(placements.map(function (placement) {
+                    return saveOnePlacement(placement, exported[placement]);
+                }));
+            })
             .then(function (results) {
                 var designData = {};
                 results.forEach(function (result) {
                     designData[result.placement] = result.entry;
                 });
-
                 designInput.value = JSON.stringify(designData);
                 ready = true;
                 form.requestSubmit ? form.requestSubmit(event.submitter) : form.submit();
             })
             .catch(function (error) {
-                setStatus('Could not save your design: ' + (error && error.message ? error.message : 'try again.'), true);
+                setStatus(error && error.message ? error.message : 'Could not save your design — try again.', true);
                 toggleSubmitButtons(false);
             });
     });
 
+    function saveOnePlacement(placement, exported) {
+        return fetch(saveUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+            },
+            body: JSON.stringify(Object.assign({ placement: placement }, exported)),
+        })
+            .then(function (response) {
+                return response.json().catch(function () { return {}; }).then(function (data) {
+                    if (!response.ok) {
+                        throw new Error('Could not save your design: ' + ((data && data.message) || ('HTTP ' + response.status)));
+                    }
+                    return data;
+                });
+            })
+            .then(function (data) {
+                return {
+                    placement: placement,
+                    entry: {
+                        print_file_url: data.print_file_url,
+                        canvas_json: JSON.parse(exported.canvas_json),
+                        width: exported.width,
+                        height: exported.height,
+                    },
+                };
+            });
+    }
+
     function toggleSubmitButtons(disabled) {
+        form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+            button.disabled = disabled;
+        });
         document.querySelectorAll('button[form="addToCartForm"][type="submit"]').forEach(function (button) {
             button.disabled = disabled;
         });
     }
 
     function setStatus(message, isError) {
-        if (!statusEl) {
-            return;
-        }
         statusEl.textContent = message;
-        statusEl.className = 'small mt-2 js-customer-design-status ' + (isError ? 'text-danger' : 'text-muted-slate');
+        statusEl.className = 'small mt-2 mb-0 js-customer-design-status ' + (isError ? 'text-danger' : 'text-muted-slate');
     }
 });
-
-function saveOnePlacement(placement, entry, saveUrl, csrfToken) {
-    var exported;
-    try {
-        exported = exportPlacement(entry);
-    } catch (error) {
-        return Promise.reject(new Error('Could not export the "' + placement + '" design — reload and try again.'));
-    }
-
-    return fetch(saveUrl, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'X-CSRF-TOKEN': csrfToken,
-        },
-        body: JSON.stringify(Object.assign({ placement: placement }, exported)),
-    })
-        .then(function (response) {
-            if (!response.ok) {
-                return response
-                    .json()
-                    .catch(function () { return {}; })
-                    .then(function (data) {
-                        throw new Error((data && data.message) || ('HTTP ' + response.status));
-                    });
-            }
-            return response.json();
-        })
-        .then(function (data) {
-            return {
-                placement: placement,
-                entry: {
-                    print_file_url: data.print_file_url,
-                    canvas_json: JSON.parse(exported.canvas_json),
-                    width: exported.width,
-                    height: exported.height,
-                },
-            };
-        });
-}

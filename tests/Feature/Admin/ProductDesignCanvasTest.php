@@ -296,8 +296,11 @@ class ProductDesignCanvasTest extends TestCase
         $response->assertOk();
         $response->assertSee('designModal-candidate-0', false);
         $response->assertSee('designModal-candidate-1', false);
-        $response->assertSee('Add Text');
-        $response->assertSee('Front');
+        // The editor UI itself is built client-side (design-studio.js) on
+        // first open; the server renders its mount point and the
+        // placements config it reads.
+        $response->assertSee('js-design-studio', false);
+        $response->assertSee('"placements":{"front"', false);
     }
 
     public function test_the_customize_page_does_not_render_design_buttons_for_a_cj_candidate(): void
