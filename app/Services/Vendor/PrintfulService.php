@@ -292,6 +292,65 @@ class PrintfulService
     }
 
     /**
+     * Printful's mockup layout templates for a catalog product — a product
+     * photo plus where its print area sits on it — so the storefront
+     * studio can composite a live mockup in the browser without a
+     * (heavily rate-limited) mockup task per change.
+     *
+     * Returns templates keyed by template id, and which template each
+     * Printful variant uses per placement. Empty when Printful can't be
+     * reached, in which case the storefront just has no live mockup.
+     *
+     * @return array{templates: array<int, array<string, mixed>>, variants: array<string, array<string, int>>}
+     */
+    public function getMockupTemplates(string $catalogProductId): array
+    {
+        try {
+            $result = $this->client()->get("/mockup-generator/templates/{$catalogProductId}")->json('result', []);
+        } catch (\Throwable) {
+            return ['templates' => [], 'variants' => []];
+        }
+
+        $templates = [];
+        foreach ($result['templates'] ?? [] as $template) {
+            if (empty($template['template_id']) || empty($template['image_url']) || empty($template['template_width']) || empty($template['print_area_width'])) {
+                continue;
+            }
+
+            $templates[(int) $template['template_id']] = [
+                'image_url' => (string) $template['image_url'],
+                'background_url' => $template['background_url'] ?? null,
+                'background_color' => $template['background_color'] ?? null,
+                'template_width' => (int) $template['template_width'],
+                'template_height' => (int) $template['template_height'],
+                'print_area_width' => (int) $template['print_area_width'],
+                'print_area_height' => (int) $template['print_area_height'],
+                'print_area_top' => (int) ($template['print_area_top'] ?? 0),
+                'print_area_left' => (int) ($template['print_area_left'] ?? 0),
+                'is_template_on_front' => (bool) ($template['is_template_on_front'] ?? true),
+            ];
+        }
+
+        $variants = [];
+        foreach ($result['variant_mapping'] ?? [] as $mapping) {
+            foreach ($mapping['templates'] ?? [] as $entry) {
+                // Some products call their only print area "default"; this
+                // app calls it "front" (see PLACEMENT_FILE_TYPES).
+                $placement = ($entry['placement'] ?? '') === 'default' ? 'front' : (string) ($entry['placement'] ?? '');
+
+                if (in_array($placement, DesignCanvasService::PLACEMENTS, true) && isset($templates[(int) ($entry['template_id'] ?? 0)])) {
+                    $variants[(string) $mapping['variant_id']][$placement] ??= (int) $entry['template_id'];
+                }
+            }
+        }
+
+        // Only templates some variant actually uses are worth shipping to the page.
+        $used = array_unique(array_merge([], ...array_map('array_values', array_values($variants))));
+
+        return ['templates' => array_intersect_key($templates, array_flip($used)), 'variants' => $variants];
+    }
+
+    /**
      * Starts a Printful mockup-generator task rendering this variant with
      * its saved print files. Each print file already is exactly its
      * placement's print area (see design-studio.js), so it is positioned

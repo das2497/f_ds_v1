@@ -7,8 +7,12 @@
  * reads. Nothing is persisted until the product is actually added to the
  * cart. The admin product editor (admin-design-canvas.js) uses the same
  * studio in 'admin' mode.
+ *
+ * Where Printful has mockup templates for the selected variant, the
+ * studio shows a live preview of the design on the product, and the
+ * summary tiles on the page show the same mockups.
  */
-import { DesignStudio } from './design-studio.js';
+import { buildMockupElement, DesignStudio } from './design-studio.js';
 
 document.addEventListener('DOMContentLoaded', function () {
     var app = document.querySelector('.js-customer-design-app');
@@ -28,8 +32,23 @@ document.addEventListener('DOMContentLoaded', function () {
     var statusEl = app.querySelector('.js-customer-design-status');
     var previewsEl = app.querySelector('.js-design-previews');
     var openLabel = app.querySelector('.js-design-open-label');
+    var variantInput = document.getElementById('selectedVariantId');
     var studio = null;
     var ready = false;
+    var lastPreviews = {};
+
+    function selectedVariantId() {
+        return variantInput ? variantInput.value : null;
+    }
+
+    // Colour/size changes swap the mockup template (e.g. black vs white tee).
+    document.addEventListener('custom-print:variant-selected', function () {
+        if (!studio) {
+            return;
+        }
+        studio.refreshLivePreview();
+        renderTiles();
+    });
 
     modal.addEventListener('shown.bs.modal', function () {
         if (studio) {
@@ -44,6 +63,7 @@ document.addEventListener('DOMContentLoaded', function () {
             uploadUrl: root.dataset.uploadUrl,
             referenceImage: root.dataset.referenceImage || null,
             csrfToken: csrfToken,
+            getVariantId: selectedVariantId,
             onClose: closeStudio,
             onDone: closeStudio,
         });
@@ -60,35 +80,39 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function refreshPreviews() {
-        studio.previews().then(function (previews) {
-            var keys = Object.keys(previews);
-            var reference = modal.querySelector('.js-design-studio').dataset.referenceImage;
-            previewsEl.innerHTML = '';
-            keys.forEach(function (key) {
-                var tile = document.createElement('div');
+        studio.previews(600).then(function (previews) {
+            lastPreviews = previews;
+            renderTiles();
+        });
+    }
+
+    function renderTiles() {
+        var keys = Object.keys(lastPreviews);
+        previewsEl.innerHTML = '';
+        keys.forEach(function (key) {
+            var template = studio.templateFor(key, selectedVariantId());
+            var spec = studio.placements[key] || { width: 1, height: 1 };
+            var tile = document.createElement('div');
+            if (template) {
+                tile.className = 'ds-summary__preview ds-summary__preview--mockup';
+                tile.appendChild(buildMockupElement(template, lastPreviews[key], spec.width / spec.height));
+            } else {
                 tile.className = 'ds-summary__preview';
-                if (reference) {
-                    var ref = document.createElement('img');
-                    ref.className = 'js-design-reference';
-                    ref.src = reference;
-                    ref.alt = '';
-                    tile.appendChild(ref);
-                }
                 var art = document.createElement('img');
-                art.src = previews[key];
+                art.src = lastPreviews[key];
                 art.alt = key + ' design preview';
                 tile.appendChild(art);
-                var label = document.createElement('span');
-                label.textContent = studio.placementLabel(key);
-                tile.appendChild(label);
-                previewsEl.appendChild(tile);
-            });
-            previewsEl.style.display = keys.length ? '' : 'none';
-            openLabel.textContent = keys.length ? 'Edit design' : 'Start designing';
-            if (keys.length) {
-                setStatus('', false);
             }
+            var label = document.createElement('span');
+            label.textContent = studio.placementLabel(key);
+            tile.appendChild(label);
+            previewsEl.appendChild(tile);
         });
+        previewsEl.style.display = keys.length ? '' : 'none';
+        openLabel.textContent = keys.length ? 'Edit design' : 'Start designing';
+        if (keys.length) {
+            setStatus('', false);
+        }
     }
 
     form.addEventListener('submit', function (event) {

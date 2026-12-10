@@ -74,3 +74,17 @@
 .ds-mockup-view { position: absolute; inset: 0; z-index: 20; background: var(--color-bg, #F8FAFC); display: flex; align-items: center; justify-content: center; padding: 24px; }
 .ds-mockup-view img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 30px rgba(15, 23, 42, .15); }
 .ds-mockup-view__close { position: absolute; top: 12px; left: 12px; }
+
+/* Live mockup (Printful templates composited in the browser). */
+.ds-mockup { position: relative; width: 100%; overflow: hidden; }
+.ds-mockup__layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.ds-mockup__design { position: absolute; object-fit: contain; pointer-events: none; }
+.ds-live-mini { position: absolute; right: 16px; bottom: 64px; z-index: 6; width: 170px; padding: 0; border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; background: var(--color-surface, #fff); box-shadow: 0 8px 24px rgba(15, 23, 42, .18); }
+.ds-live-mini__label { display: block; font-size: 12px; padding: 4px 8px; text-align: center; }
+.ds-live-view__box { width: min(100%, 80vh); }
+.ds-summary__preview--mockup { aspect-ratio: auto; background: #fff; }
+.ds-summary__preview--mockup .ds-mockup { position: relative; }
+.ds-summary__preview--mockup img { position: absolute; }
+@media (max-width: 575.98px) {
+    .ds-live-mini { width: 110px; right: 8px; bottom: 96px; }
+}

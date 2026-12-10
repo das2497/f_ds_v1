@@ -134,7 +134,7 @@
           </fieldset>
         @endif
 
-        @include('store._customer-design-canvas', ['placements' => $placements, 'referenceImage' => $defaultReferenceImage])
+        @include('store._customer-design-canvas', ['placements' => $placements, 'referenceImage' => $defaultReferenceImage, 'mockup' => $mockup ?? ['templates' => [], 'variants' => []]])
 
         <div class="d-flex align-items-center gap-3 mb-3 flex-wrap pdp-cart-actions">
           <div class="qty-stepper" data-qty-wrap>
@@ -199,6 +199,7 @@
 
     function selectVariant(color, variant) {
       hiddenInput.value = variant.id;
+      document.dispatchEvent(new CustomEvent('custom-print:variant-selected', { detail: { variantId: variant.id } }));
       if (selectedColorLabel) selectedColorLabel.textContent = color.label;
       if (selectedSizeLabel) selectedSizeLabel.textContent = variant.size_label;
       updatePrice(variant.price);

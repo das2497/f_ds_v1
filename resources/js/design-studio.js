@@ -46,6 +46,56 @@ function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/**
+ * Composites a mockup the way Printful's own templates describe it: the
+ * product photo (`image_url`), with the design fitted inside the
+ * template's print area, drawn under the photo when the photo is meant to
+ * sit on top (`is_template_on_front`, e.g. fabric folds and shading) and
+ * over it otherwise. Positioned in percentages so it scales to any box.
+ * Plain <img> layers rather than a canvas, so Printful-hosted images need
+ * no CORS headers.
+ *
+ * @param {object} template  one entry of PrintfulService::getMockupTemplates()
+ * @param {string|null} designUrl  the placement's design as an image URL
+ * @param {number} designAspect  the design's width / height (its print file's)
+ */
+export function buildMockupElement(template, designUrl, designAspect) {
+    const pct = (value, total) => `${(value / total) * 100}%`;
+    const root = el(`<div class="ds-mockup" style="aspect-ratio:${template.template_width} / ${template.template_height};${template.background_color ? `background:${escapeHtml(template.background_color)}` : ''}"></div>`);
+
+    if (template.background_url) {
+        root.appendChild(el(`<img class="ds-mockup__layer" src="${escapeHtml(template.background_url)}" alt="">`));
+    }
+
+    const photo = el(`<img class="ds-mockup__layer" src="${escapeHtml(template.image_url)}" alt="">`);
+    let design = null;
+    if (designUrl) {
+        // Fit the print file inside the print area, centred — the print
+        // file is the whole print area, so its aspect normally matches.
+        const areaAspect = template.print_area_width / template.print_area_height;
+        let width = template.print_area_width;
+        let height = template.print_area_height;
+        if (designAspect > areaAspect) {
+            height = width / designAspect;
+        } else {
+            width = height * designAspect;
+        }
+        const left = template.print_area_left + (template.print_area_width - width) / 2;
+        const top = template.print_area_top + (template.print_area_height - height) / 2;
+        design = el(`<img class="ds-mockup__design" alt="" src="${escapeHtml(designUrl)}" style="left:${pct(left, template.template_width)};top:${pct(top, template.template_height)};width:${pct(width, template.template_width)};height:${pct(height, template.template_height)}">`);
+    }
+
+    if (template.is_template_on_front) {
+        if (design) { root.appendChild(design); }
+        root.appendChild(photo);
+    } else {
+        root.appendChild(photo);
+        if (design) { root.appendChild(design); }
+    }
+
+    return root;
+}
+
 export class DesignStudio {
     constructor(root, config, options) {
         this.root = root;
@@ -53,6 +103,7 @@ export class DesignStudio {
         this.existing = config.existingDesign || {};
         this.options = options;
         this.mode = options.mode === 'customer' ? 'customer' : 'admin';
+        this.mockup = config.mockup || { templates: {}, variants: {} };
         this.placementKeys = Object.keys(this.placements);
         this.state = {}; // placement => { json, history: [], future: [], dirty }
         this.uploads = [];
@@ -111,6 +162,11 @@ export class DesignStudio {
                                 <div class="ds-guide ds-guide--h js-ds-guide-h"></div>
                             </div>
                         </div>
+                        <button type="button" class="ds-live-mini js-ds-live-mini" style="display:none" title="Preview on the product"></button>
+                        <div class="ds-mockup-view js-ds-live-view" style="display:none">
+                            <button type="button" class="btn btn-sm btn-light ds-mockup-view__close js-ds-live-close"><i class="bi bi-x-lg"></i> Back to editor</button>
+                            <div class="ds-live-view__box js-ds-live-box"></div>
+                        </div>
                         <div class="ds-mockup-view js-ds-mockup-view" style="display:none">
                             <button type="button" class="btn btn-sm btn-light ds-mockup-view__close js-ds-mockup-close"><i class="bi bi-x-lg"></i> Back to editor</button>
                             <img alt="Mockup" class="js-ds-mockup-img">
@@ -149,6 +205,8 @@ export class DesignStudio {
         this.$('.js-ds-zoom-out').addEventListener('click', () => this.setZoom(this.userZoom - 0.1));
         this.$('.js-ds-zoom-fit').addEventListener('click', () => this.setZoom(1));
         this.$('.js-ds-mockup-close').addEventListener('click', () => { this.$('.js-ds-mockup-view').style.display = 'none'; });
+        this.$('.js-ds-live-mini').addEventListener('click', () => this.openLiveView());
+        this.$('.js-ds-live-close').addEventListener('click', () => { this.$('.js-ds-live-view').style.display = 'none'; });
         this.$('.js-ds-toggle-ref')?.addEventListener('change', (e) => { this.$('.js-ds-ref').style.display = e.target.checked ? '' : 'none'; });
 
         // On phones the panel overlays the canvas, so start with it closed.
@@ -165,6 +223,67 @@ export class DesignStudio {
             return;
         }
         this.save();
+    }
+
+    /** The Printful mockup template for the selected variant and a placement, if any. */
+    templateFor(placement, variantId = this.options.getVariantId?.()) {
+        const templateId = this.mockup.variants?.[variantId]?.[placement];
+        return templateId ? this.mockup.templates?.[templateId] ?? null : null;
+    }
+
+    scheduleLivePreview() {
+        if (this.restoring || !this.mockup.variants || !Object.keys(this.mockup.variants).length) {
+            return;
+        }
+        clearTimeout(this.livePreviewTimer);
+        this.livePreviewTimer = setTimeout(() => this.renderLivePreview(), 250);
+    }
+
+    /** Current placement's design as a small transparent PNG, without selection handles. */
+    currentDesignUrl(maxWidth = 600) {
+        if (!this.hasContent()) {
+            return null;
+        }
+        const active = this.canvas.getActiveObject();
+        this.canvas.discardActiveObject();
+        this.canvas.renderAll();
+        const url = this.canvas.toDataURL({ format: 'png', multiplier: Math.min(maxWidth, this.spec.width) / this.canvas.getWidth() });
+        if (active) {
+            this.canvas.setActiveObject(active);
+            this.canvas.requestRenderAll();
+        }
+        return url;
+    }
+
+    /** Refreshes the corner thumbnail (and the full preview, if open) for the current placement. */
+    refreshLivePreview() {
+        this.renderLivePreview();
+    }
+
+    renderLivePreview() {
+        const mini = this.$('.js-ds-live-mini');
+        const template = this.templateFor(this.current);
+        if (!template) {
+            mini.style.display = 'none';
+            this.$('.js-ds-live-view').style.display = 'none';
+            return;
+        }
+        const designUrl = this.currentDesignUrl();
+        const aspect = this.spec.width / this.spec.height;
+        mini.innerHTML = '<span class="ds-live-mini__label"><i class="bi bi-eye"></i> Preview</span>';
+        mini.prepend(buildMockupElement(template, designUrl, aspect));
+        mini.style.display = '';
+
+        if (this.$('.js-ds-live-view').style.display !== 'none') {
+            const box = this.$('.js-ds-live-box');
+            box.innerHTML = '';
+            box.appendChild(buildMockupElement(template, designUrl, aspect));
+        }
+    }
+
+    openLiveView() {
+        this.$('.js-ds-live-view').style.display = '';
+        this.renderLivePreview();
     }
 
     placementLabel(key) {
@@ -213,6 +332,7 @@ export class DesignStudio {
 
         await this.load(this.state[key].json);
         this.fitZoom();
+        this.scheduleLivePreview();
         this.updateHistoryButtons();
         this.updateStatus();
     }
@@ -281,6 +401,7 @@ export class DesignStudio {
         state.future = [];
         state.json = this.serialize();
         state.dirty = true;
+        this.scheduleLivePreview();
         this.refreshLayers();
         this.updateHistoryButtons();
         this.updateStatus();

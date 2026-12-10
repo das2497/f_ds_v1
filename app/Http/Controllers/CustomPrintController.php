@@ -52,7 +52,40 @@ class CustomPrintController extends Controller
         return view('store.custom-print-detail', [
             'product' => $product,
             'placements' => $this->placementsFor($product),
+            'mockup' => $this->mockupFor($product),
         ]);
+    }
+
+    /**
+     * Printful's mockup templates, narrowed to this listing's variants and
+     * keyed by our own variant ids, for the studio's live preview.
+     *
+     * @return array{templates: array<int, array<string, mixed>>, variants: array<int, array<string, int>>}
+     */
+    private function mockupFor(Product $product): array
+    {
+        $externalId = $product->vendorProductCandidate?->vendor_external_id;
+
+        if (! $externalId) {
+            return ['templates' => [], 'variants' => []];
+        }
+
+        $all = Cache::remember(
+            "printful:mockup-templates:{$externalId}",
+            now()->addDay(),
+            fn () => $this->printful->getMockupTemplates($externalId),
+        );
+
+        $variants = [];
+        foreach ($product->variants as $variant) {
+            if (isset($all['variants'][(string) $variant->vendor_sku])) {
+                $variants[$variant->id] = $all['variants'][(string) $variant->vendor_sku];
+            }
+        }
+
+        $used = array_unique(array_merge([], ...array_map('array_values', array_values($variants))));
+
+        return ['templates' => array_intersect_key($all['templates'], array_flip($used)), 'variants' => $variants];
     }
 
     /**

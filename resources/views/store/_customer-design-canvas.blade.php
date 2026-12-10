@@ -33,7 +33,7 @@
                  data-reference-image="{{ $referenceImage }}">
                 <div class="d-flex h-100 align-items-center justify-content-center text-muted-slate">Loading design studio…</div>
             </div>
-            <script type="application/json" class="js-design-config">{!! json_encode(['placements' => $placements, 'existingDesign' => []]) !!}</script>
+            <script type="application/json" class="js-design-config">{!! json_encode(['placements' => $placements, 'existingDesign' => [], 'mockup' => $mockup ?? ['templates' => [], 'variants' => []]], JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
         </div>
     </div>
 </div>
