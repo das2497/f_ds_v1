@@ -11,6 +11,7 @@ use App\Services\Cart\CartResolver;
 use App\Services\Checkout\ShippingTaxService;
 use App\Services\Payment\StripePaymentService;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,8 +44,24 @@ class CheckoutController extends Controller
         return view('store.checkout', [
             'cart' => $cart,
             'subtotal' => $subtotal,
+            'shippingRates' => $this->shippingTax->shippingRates($cart),
             'stripeConfigured' => $this->stripe->configured(),
         ]);
+    }
+
+    /**
+     * Live shipping prices for the checkout page, refreshed as the
+     * customer types their ZIP — the same numbers store() will charge.
+     */
+    public function shippingQuote(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'shipping_zip' => ['nullable', 'string', 'max:10'],
+        ]);
+
+        $cart = $this->cartResolver->resolve($request);
+
+        return response()->json($this->shippingTax->shippingRates($cart, $validated['shipping_zip'] ?? null));
     }
 
     public function store(Request $request): View|RedirectResponse
@@ -76,7 +93,7 @@ class CheckoutController extends Controller
             );
         }
 
-        $totals = $this->shippingTax->calculate($cart, $validated['shipping_state'], $validated['shipping_method']);
+        $totals = $this->shippingTax->calculate($cart, $validated['shipping_state'], $validated['shipping_method'], $validated['shipping_zip']);
 
         $firstTouch = $this->attribution->firstTouch($request);
         $lastTouch = $this->attribution->lastTouch($request);

@@ -68,6 +68,7 @@ Route::delete('/cart/{cartItem}', [CartController::class, 'destroy'])->name('car
 
 Route::get('/checkout', [CheckoutController::class, 'show'])->name('checkout.show');
 Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout.store');
+Route::post('/checkout/shipping-quote', [CheckoutController::class, 'shippingQuote'])->middleware('throttle:30,1')->name('checkout.shipping-quote');
 Route::get('/checkout/{order:order_number}/pay', [CheckoutController::class, 'pay'])->name('checkout.pay');
 Route::get('/order-success/{order:order_number}', [OrderController::class, 'success'])->name('order-success');
 

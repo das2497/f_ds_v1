@@ -510,6 +510,108 @@ class CJService
     }
 
     /**
+     * Live freight quote for the configured logisticName (the same method
+     * createOrder() submits with), via CJ's `/logistic/freightCalculate`.
+     * That endpoint only accepts CJ's own `vid`, while we store CJ's
+     * variantSku — so each SKU is resolved to its vid first (cached for
+     * good, since a SKU's vid never changes). Quotes are cached for a few
+     * hours per cart contents + ZIP, because every CJ call costs a full
+     * second under CJ's 1 req/s limit.
+     *
+     * Returns null when no quote can be had (CJ not configured, a SKU
+     * that can't be resolved, the configured method not offered for this
+     * route, or any API failure) — the caller falls back to a flat rate
+     * rather than blocking checkout.
+     *
+     * @param  array<int, array{vendor_sku: string, quantity: int}>  $items
+     */
+    public function quoteFreight(array $items, string $destinationCountryCode, ?string $zip = null): ?float
+    {
+        $logisticName = $this->logisticName();
+
+        if (! $this->configured() || blank($logisticName) || $items === []) {
+            return null;
+        }
+
+        $cacheKey = 'cj_freight_quote:'.md5(json_encode([$items, $destinationCountryCode, $zip, $logisticName, $this->fromCountryCode()]));
+
+        if (Cache::has($cacheKey)) {
+            return Cache::get($cacheKey);
+        }
+
+        try {
+            $products = [];
+
+            foreach ($items as $item) {
+                $vid = $this->resolveVariantId($item['vendor_sku']);
+
+                if ($vid === null) {
+                    return null;
+                }
+
+                $products[] = ['vid' => $vid, 'quantity' => $item['quantity']];
+            }
+
+            $response = $this->client()->post('/logistic/freightCalculate', array_filter([
+                'startCountryCode' => $this->fromCountryCode(),
+                'endCountryCode' => $destinationCountryCode,
+                'zip' => $zip,
+                'products' => $products,
+            ], fn ($value) => filled($value)));
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if ($response->json('result') !== true) {
+            return null;
+        }
+
+        $option = collect($response->json('data', []))
+            ->first(fn ($option) => strcasecmp((string) ($option['logisticName'] ?? ''), $logisticName) === 0);
+
+        if ($option === null || ! isset($option['logisticPrice'])) {
+            return null;
+        }
+
+        $price = round((float) $option['logisticPrice'], 2);
+        Cache::put($cacheKey, $price, now()->addHours(6));
+
+        return $price;
+    }
+
+    /**
+     * Maps a stored vendor_sku (CJ's variantSku) to CJ's internal vid via
+     * `/product/query?variantSku=`. getProduct() falls back to storing the
+     * vid itself when a variant has no SKU, so a value that already looks
+     * like a vid (a UUID) is used as-is.
+     */
+    private function resolveVariantId(string $vendorSku): ?string
+    {
+        if (preg_match('/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i', $vendorSku)) {
+            return $vendorSku;
+        }
+
+        $cacheKey = 'cj_vid_for_sku:'.$vendorSku;
+
+        if (Cache::has($cacheKey)) {
+            return Cache::get($cacheKey);
+        }
+
+        $response = $this->client()->get('/product/query', ['variantSku' => $vendorSku]);
+
+        $vid = collect($response->json('data.variants', []))
+            ->first(fn ($variant) => ($variant['variantSku'] ?? null) === $vendorSku)['vid'] ?? null;
+
+        if (blank($vid)) {
+            return null;
+        }
+
+        Cache::forever($cacheKey, (string) $vid);
+
+        return (string) $vid;
+    }
+
+    /**
      * CJ enforces a hard 1 request/second limit per API key (HTTP 429,
      * code 1600200, "QPS limit is 1 time/1second") — a single page like the
      * product detail view already fires two calls back-to-back

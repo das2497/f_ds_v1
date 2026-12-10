@@ -81,7 +81,7 @@
                                 <div class="small text-muted-slate">5–7 business days</div>
                             </label>
                         </div>
-                        <div class="fw-semibold">$8.50</div>
+                        <div class="fw-semibold" data-shipping-price="standard">${{ number_format($shippingRates['standard'], 2) }}</div>
                     </div>
                     <div class="form-check d-flex justify-content-between align-items-center border rounded-3 p-3" style="border-color:var(--color-border)!important">
                         <div>
@@ -91,9 +91,48 @@
                                 <div class="small text-muted-slate">2–3 business days</div>
                             </label>
                         </div>
-                        <div class="fw-semibold">$19.99</div>
+                        <div class="fw-semibold" data-shipping-price="express">${{ number_format($shippingRates['express'], 2) }}</div>
                     </div>
                 </div>
+
+                <script>
+                    document.addEventListener('DOMContentLoaded', () => {
+                        const zipInput = document.querySelector('input[name="shipping_zip"]');
+                        const token = document.querySelector('input[name="_token"]').value;
+                        let lastZip = null;
+
+                        const refreshShipping = async () => {
+                            const zip = zipInput.value.trim();
+                            if (!/^\d{5}(-\d{4})?$/.test(zip) || zip === lastZip) {
+                                return;
+                            }
+                            lastZip = zip;
+
+                            try {
+                                const response = await fetch(@json(route('checkout.shipping-quote')), {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+                                    body: JSON.stringify({ shipping_zip: zip }),
+                                });
+                                if (!response.ok) {
+                                    return;
+                                }
+                                const rates = await response.json();
+                                for (const method of ['standard', 'express']) {
+                                    const el = document.querySelector(`[data-shipping-price="${method}"]`);
+                                    if (el && typeof rates[method] === 'number') {
+                                        el.textContent = '$' + rates[method].toFixed(2);
+                                    }
+                                }
+                            } catch (e) {
+                                // Keep the prices already shown; the server recalculates on submit anyway.
+                            }
+                        };
+
+                        zipInput.addEventListener('change', refreshShipping);
+                        zipInput.addEventListener('blur', refreshShipping);
+                    });
+                </script>
             </div>
 
             <div class="col-lg-5">
