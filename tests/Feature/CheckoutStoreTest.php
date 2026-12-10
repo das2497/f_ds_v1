@@ -31,6 +31,7 @@ class CheckoutStoreTest extends TestCase
             'product_id' => $product->id,
             'sku' => 'CHECKOUT-TEST-SKU',
             'option_label' => 'M / Black',
+            'design_data' => ['front' => ['print_file_url' => 'https://example.com/art.png']],
             'cost_price' => 8,
             'price' => 20,
             'stock_status' => 'in_stock',

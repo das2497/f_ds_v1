@@ -52,6 +52,10 @@
 
 <main class="container py-4">
 
+  @error('product_variant_id')
+    <div class="alert alert-danger">{{ $message }}</div>
+  @enderror
+
   <nav aria-label="Breadcrumb" class="mb-4">
     <ol class="breadcrumb small mb-0">
       @foreach ($crumbs as $crumb)

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'category_id', 'subcategory_id', 'vendor_product_candidate_id', 'source_vendor', 'source_url',
@@ -100,6 +101,25 @@ class Product extends Model
     public function hasActiveVariant(): bool
     {
         return $this->variants()->where('is_active', true)->exists();
+    }
+
+    /**
+     * Active variants of a ready-made Printful product that have no print
+     * file, so Printful would reject their orders. Customizable products
+     * are exempt: their customers supply the design at add-to-cart.
+     *
+     * @return Collection<int, ProductVariant>
+     */
+    public function activeVariantsMissingDesign(): Collection
+    {
+        if ($this->source_vendor !== 'printful' || $this->is_customizable) {
+            return collect();
+        }
+
+        return $this->variants()->where('is_active', true)->get()
+            ->each(fn (ProductVariant $variant) => $variant->setRelation('product', $this))
+            ->filter(fn (ProductVariant $variant) => $variant->needsPrintfulDesign())
+            ->values();
     }
 
     public function isPurchasedBy(?User $user): bool

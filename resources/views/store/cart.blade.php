@@ -1,7 +1,7 @@
 @php
     $vendorCount = $cart->items->map(fn ($item) => $item->variant->product->source_vendor)->unique()->count();
     $hasUnavailableItems = $cart->items->contains(
-        fn ($item) => $item->variant->stock_status === 'out_of_stock' || ! $item->variant->is_active
+        fn ($item) => $item->variant->stock_status === 'out_of_stock' || ! $item->variant->is_active || ! $item->variant->canBeFulfilledWith($item->design_data)
     );
 @endphp
 <x-store-layout title="Shopping Cart"
@@ -37,7 +37,7 @@
         <div class="card-surface p-4">
           @foreach ($cart->items as $item)
             @php
-                $isUnavailable = $item->variant->stock_status === 'out_of_stock' || ! $item->variant->is_active;
+                $isUnavailable = $item->variant->stock_status === 'out_of_stock' || ! $item->variant->is_active || ! $item->variant->canBeFulfilledWith($item->design_data);
             @endphp
             <div class="cart-item{{ $isUnavailable ? ' cart-item--unavailable' : '' }}"
                  data-cart-item-id="{{ $item->id }}"

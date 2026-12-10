@@ -27,7 +27,7 @@ class ProductManagementTest extends TestCase
     private function makeProduct(string $title = 'Test Product', bool $isActive = true): Product
     {
         return Product::create([
-            'source_vendor' => 'printful',
+            'source_vendor' => 'cj',
             'title' => $title,
             'slug' => Str::slug($title).'-'.random_int(1000, 9999),
             'price' => 20,

@@ -94,6 +94,14 @@ class CheckoutController extends Controller
                 422,
                 "\"{$item->variant->product->title}\" is no longer available."
             );
+
+            // A Printful item with no print file would only fail at Printful
+            // after the customer has paid — stop it before the order exists.
+            abort_unless(
+                $item->variant->canBeFulfilledWith($item->design_data),
+                422,
+                "\"{$item->variant->product->title}\" is not available to order right now — please remove it from your cart."
+            );
         }
 
         $totals = $this->shippingTax->calculate($cart, $validated['shipping_state'], $validated['shipping_method'], $validated['shipping_zip']);

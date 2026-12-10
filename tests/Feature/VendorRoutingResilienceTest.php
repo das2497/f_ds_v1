@@ -40,6 +40,7 @@ class VendorRoutingResilienceTest extends TestCase
             'sku' => "ROUTE-{$suffix}",
             'vendor_sku' => "VSKU-{$suffix}",
             'option_label' => 'Default',
+            'design_data' => ['front' => ['print_file_url' => 'https://example.com/art.png']],
             'cost_price' => 8,
             'price' => 25,
             'stock_status' => 'in_stock',

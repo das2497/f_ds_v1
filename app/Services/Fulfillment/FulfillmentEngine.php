@@ -5,6 +5,7 @@ namespace App\Services\Fulfillment;
 use App\Mail\OrderShippedMail;
 use App\Mail\OrderTrackingMail;
 use App\Models\Order;
+use App\Models\ProductVariant;
 use App\Models\VendorOrder;
 use App\Services\Vendor\CJService;
 use App\Services\Vendor\PrintfulService;
@@ -254,6 +255,28 @@ class FulfillmentEngine
                 'attempt_number' => $attemptNumber,
                 'status' => 'failed',
                 'error_message' => "\"{$outOfStockItem->orderItem->product_title}\" ({$outOfStockItem->orderItem->sku}) is now out of stock — needs manual refund or substitution.",
+            ]);
+
+            $vendorOrder->update(['status' => 'failed']);
+
+            return;
+        }
+
+        // Printful rejects any line without a print file — say exactly which
+        // item needs a design instead of sending a request bound to fail.
+        $missingDesignItem = $vendorOrder->vendor === 'printful'
+            ? $vendorOrder->items()->with('orderItem.variant')->get()->first(
+                fn ($item) => ! ProductVariant::designHasPrintFile($item->orderItem->design_data ?? $item->orderItem->variant?->design_data)
+            )
+            : null;
+
+        if ($missingDesignItem) {
+            $label = trim("{$missingDesignItem->orderItem->product_title} / {$missingDesignItem->orderItem->variant_option_label}", ' /');
+
+            $vendorOrder->attempts()->create([
+                'attempt_number' => $attemptNumber,
+                'status' => 'failed',
+                'error_message' => "No design for \"{$label}\" — Printful needs a print file. Add a design to this variant on the product's edit page, then Force Retry.",
             ]);
 
             $vendorOrder->update(['status' => 'failed']);

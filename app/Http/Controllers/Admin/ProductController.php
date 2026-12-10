@@ -360,13 +360,56 @@ class ProductController extends Controller
             return $product;
         });
 
+        if ($warning = $this->deactivateIfMissingDesign($product)) {
+            return redirect()->route('admin.products')
+                ->with('status', "\"{$product->title}\" was saved as a draft.")
+                ->withErrors(['is_active' => $warning]);
+        }
+
         return redirect()->route('admin.products')->with('status', "\"{$product->title}\" published to the store.");
+    }
+
+    /**
+     * Admin-facing explanation of which variants still need a design, or
+     * null when the product can be sold as-is.
+     */
+    private function missingDesignMessage(Product $product): ?string
+    {
+        $missing = $product->activeVariantsMissingDesign();
+
+        if ($missing->isEmpty()) {
+            return null;
+        }
+
+        $labels = $missing->pluck('option_label')->take(5)->implode(', ').($missing->count() > 5 ? ', …' : '');
+
+        return "\"{$product->title}\" can't be Active yet: Printful needs a design (print file) for every variant it sells. Add one on the edit page for: {$labels}. Or tick \"Customizable\" so customers upload their own.";
+    }
+
+    /**
+     * Saves still go through, but a ready-made Printful product whose
+     * active variants lack a design is kept off the storefront (as a
+     * draft) rather than being sold and failing after payment.
+     */
+    private function deactivateIfMissingDesign(Product $product): ?string
+    {
+        if (! $product->is_active || ! ($message = $this->missingDesignMessage($product))) {
+            return null;
+        }
+
+        $product->update(['is_active' => false]);
+
+        return $message;
     }
 
     public function toggleStatus(Product $product): RedirectResponse
     {
         if (! $product->is_active && ! $product->hasActiveVariant()) {
             return back()->withErrors(['is_active' => "\"{$product->title}\" has no active variants yet — add or fetch them on its edit page before activating it."]);
+        }
+
+        if (! $product->is_active && ($missing = $this->missingDesignMessage($product))) {
+            return back()->withErrors(['is_active' => $missing]);
         }
 
         $product->update(['is_active' => ! $product->is_active]);
@@ -621,6 +664,10 @@ class ProductController extends Controller
                 'Price Override',
                 "Product \"{$product->title}\" (#{$product->id}): \${$oldPrice} → \${$validated['price']}"
             );
+        }
+
+        if ($warning = $this->deactivateIfMissingDesign($product->refresh())) {
+            return back()->with('status', 'Product updated.')->withErrors(['is_active' => $warning]);
         }
 
         return back()->with('status', 'Product updated.');

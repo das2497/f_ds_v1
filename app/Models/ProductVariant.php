@@ -30,4 +30,37 @@ class ProductVariant extends Model
     {
         return $this->belongsTo(Product::class);
     }
+
+    /**
+     * True when at least one placement in the given design (or this
+     * variant's own saved design) has an uploaded print file.
+     *
+     * @param  array<string, mixed>|null  $designData
+     */
+    public static function designHasPrintFile(?array $designData): bool
+    {
+        return collect($designData ?? [])->contains(fn ($placement) => is_array($placement) && filled($placement['print_file_url'] ?? null));
+    }
+
+    /**
+     * Printful prints artwork onto a blank, and rejects any order line
+     * without a print file ("Item can't be submitted without any print
+     * files"). A Printful variant with no saved design can therefore only
+     * be sold together with a customer's own design.
+     */
+    public function needsPrintfulDesign(): bool
+    {
+        return $this->product?->source_vendor === 'printful' && ! self::designHasPrintFile($this->design_data);
+    }
+
+    /**
+     * Whether this variant can be fulfilled as ordered — with the
+     * customer's own design if they made one, otherwise the saved one.
+     *
+     * @param  array<string, mixed>|null  $customerDesign
+     */
+    public function canBeFulfilledWith(?array $customerDesign): bool
+    {
+        return ! $this->needsPrintfulDesign() || self::designHasPrintFile($customerDesign);
+    }
 }

@@ -67,6 +67,7 @@ class CheckoutCjShippingQuoteTest extends TestCase
             'sku' => strtoupper($vendor).'-'.uniqid(),
             'vendor_sku' => $vendor === 'cj' ? self::CJ_SKU : null,
             'option_label' => 'Default',
+            'design_data' => $vendor === 'printful' ? ['front' => ['print_file_url' => 'https://example.com/art.png']] : null,
             'cost_price' => 7.13,
             'price' => 7.84,
             'stock_status' => 'in_stock',

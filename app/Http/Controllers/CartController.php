@@ -47,6 +47,12 @@ class CartController extends Controller
 
         $designData = $this->decodeDesignData($validated['design_data'] ?? null, $variant);
 
+        if (! $variant->canBeFulfilledWith($designData)) {
+            return back()->withErrors(['product_variant_id' => $variant->product->is_customizable
+                ? 'Please add your design before adding this item to your cart.'
+                : 'This item is not available to order right now.']);
+        }
+
         $cart = $this->cartResolver->resolve($request);
         $quantity = $validated['quantity'] ?? 1;
 
@@ -171,6 +177,7 @@ class CartController extends Controller
             'cart_count' => (int) $items->sum('quantity'),
             'has_unavailable_items' => $items->contains(
                 fn ($item) => $item->variant->stock_status === 'out_of_stock' || ! $item->variant->is_active
+                    || ! $item->variant->canBeFulfilledWith($item->design_data)
             ),
         ];
     }

@@ -146,6 +146,12 @@
                             @if ($product->is_customizable)
                                 <span class="badge rounded-pill" style="background:#FEF3C7;color:#B45309"><i class="bi bi-brush"></i> Custom</span>
                             @endif
+                            @if ($product->source_vendor === 'printful' && ($missingDesign = $product->activeVariantsMissingDesign()->count()))
+                                <a href="{{ route('admin.products.edit', $product) }}" class="badge rounded-pill text-decoration-none" style="background:#FEE2E2;color:#B91C1C"
+                                   title="{{ $missingDesign }} variant(s) have no print file — Printful will reject their orders. Add a design on the edit page.">
+                                    <i class="bi bi-exclamation-triangle"></i> No design
+                                </a>
+                            @endif
                         </td>
                         <td>${{ number_format($product->price, 2) }}</td>
                         <td>
