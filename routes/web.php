@@ -223,6 +223,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 });
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:super-admin'])->group(function () {
+    Route::post('/orders/{order}/release-now', [AdminOrderController::class, 'releaseNow'])->name('orders.release-now');
+
     Route::get('/staff', [AdminStaffController::class, 'index'])->name('staff');
     Route::post('/staff', [AdminStaffController::class, 'store'])->name('staff.store');
     Route::put('/staff/{user}', [AdminStaffController::class, 'update'])->name('staff.update');

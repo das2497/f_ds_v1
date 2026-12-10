@@ -70,6 +70,17 @@
                         <div class="small text-center mt-1 {{ $current ? 'fw-semibold' : 'text-muted-slate' }}">{{ $step }}</div>
                         @if ($current && $step === 'Processing' && $order->release_at && $order->release_at->isFuture())
                             <div class="small text-muted-slate" id="hold-countdown" data-release="{{ $order->release_at->toIso8601String() }}">calculating…</div>
+                            @role('super-admin')
+                                @if ($order->status === 'paid' && ! $order->cancelled_at && $order->vendorOrders->isEmpty())
+                                    <form method="POST" action="{{ route('admin.orders.release-now', $order) }}" class="mt-2"
+                                          onsubmit="return confirm('Skip the rest of the 2-hour hold and send this order to the vendor now? The customer will no longer be able to cancel it.');">
+                                        @csrf
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                                            <i class="bi bi-lightning-charge"></i> Release now
+                                        </button>
+                                    </form>
+                                @endif
+                            @endrole
                         @endif
                     </div>
                     @if (! $loop->last)
