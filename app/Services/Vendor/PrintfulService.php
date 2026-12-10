@@ -46,6 +46,17 @@ class PrintfulService
         return AppSetting::get('printful.api_key') ?: config('services.printful.api_key');
     }
 
+    /**
+     * An account-level Printful token can reach several stores, so
+     * store-scoped endpoints (orders, store products) reject it with
+     * "This endpoint requires store_id!" unless the store is named in the
+     * X-PF-Store-Id header. Store-scoped tokens don't need it.
+     */
+    private function storeId(): ?string
+    {
+        return AppSetting::get('printful.store_id') ?: config('services.printful.store_id');
+    }
+
     private const PER_PAGE = 20;
 
     /**
@@ -280,6 +291,7 @@ class PrintfulService
 
         return Http::baseUrl(self::BASE_URL)
             ->withToken($this->apiKey())
+            ->withHeaders(array_filter(['X-PF-Store-Id' => (string) $this->storeId()], fn ($value) => $value !== ''))
             ->timeout(15)
             ->throw();
     }
