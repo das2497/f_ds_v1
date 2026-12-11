@@ -21,6 +21,12 @@ Schedule::command('app:expire-abandoned-orders')
     ->hourly()
     ->withoutOverlapping();
 
+// Checks one small batch of Printful products per run, so the whole catalog
+// is refreshed over a couple of hours each day.
+Schedule::command('app:sync-printful-availability')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10);
+
 // Shared hosting has no persistent queue worker, so the scheduler runs one
 // bounded batch a minute instead (1_0.txt §9 — "cron විසින් කුඩා, සීමිත
 // කාලයක් ක්‍රියාත්මක වන worker batches process කරන්න"). --stop-when-empty

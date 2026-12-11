@@ -139,6 +139,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
         ->defaults('vendor', 'printful')->name('products-research-printful.select');
     Route::post('/products-research-printful/{externalId}/score', [VendorResearchController::class, 'score'])
         ->defaults('vendor', 'printful')->name('products-research-printful.score');
+    Route::post('/products-research-printful/{externalId}/us-availability', [VendorResearchController::class, 'usAvailability'])
+        ->name('products-research-printful.us-availability');
 
     Route::get('/products-research-cjd', [VendorResearchController::class, 'index'])
         ->defaults('vendor', 'cj')->name('products-research-cjd');

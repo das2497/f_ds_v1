@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\VendorApiException;
 use App\Http\Controllers\Controller;
 use App\Models\AiProductScore;
+use App\Models\PrintfulAvailability;
 use App\Models\VendorProductCandidate;
 use App\Services\AI\DemandSignalService;
 use App\Services\AI\ProductScoringService;
@@ -38,7 +39,9 @@ class VendorResearchController extends Controller
             : null;
         $page = max(1, $request->integer('page', 1));
         $trending = $request->boolean('trending');
+        $usOnly = $vendor === 'printful' && $request->string('us')->toString() !== 'all';
 
+        $hiddenCount = 0;
         $results = [];
         $totalPages = null;
         $totalRecords = null;
@@ -46,10 +49,13 @@ class VendorResearchController extends Controller
 
         if ($service->configured()) {
             try {
-                $response = $service->searchCatalog($query ?: null, $category ?: null, $page, $sort, $trending);
+                $response = $service->searchCatalog($query ?: null, $category ?: null, $page, $sort, $trending, ...($usOnly ? [
+                    'excludeIds' => PrintfulAvailability::notShippedToUs()->pluck('vendor_external_id')->all(),
+                ] : []));
                 $results = $response['items'];
                 $totalPages = $response['total_pages'];
                 $totalRecords = $response['total_records'];
+                $hiddenCount = $response['excluded'] ?? 0;
             } catch (\Throwable $e) {
                 $error = $e->getMessage();
             }
@@ -63,6 +69,15 @@ class VendorResearchController extends Controller
             ->whereIn('status', ['selected', 'listed'])
             ->pluck('vendor_external_id');
 
+        $usBadges = [];
+        if ($vendor === 'printful') {
+            $ids = array_column($results, 'vendor_external_id');
+            $availability = PrintfulAvailability::whereIn('vendor_external_id', $ids)->get()->keyBy('vendor_external_id');
+            foreach ($ids as $id) {
+                $usBadges[$id] = PrintfulAvailability::badgeFor($availability->get($id));
+            }
+        }
+
         return view('admin.vendor-research.index', [
             'vendor' => $vendor,
             'results' => $results,
@@ -71,6 +86,9 @@ class VendorResearchController extends Controller
             'category' => $category,
             'sort' => $sort,
             'trending' => $trending,
+            'usOnly' => $usOnly,
+            'hiddenCount' => $hiddenCount,
+            'usBadges' => $usBadges,
             'page' => $page,
             'totalPages' => $totalPages,
             'totalRecords' => $totalRecords,
@@ -192,6 +210,23 @@ class VendorResearchController extends Controller
             ->keyBy('vendor_external_id');
 
         return response()->json(['scores' => $scores]);
+    }
+
+    /**
+     * Looks up one product's US shipping on demand, for grid cards the
+     * scheduled sync hasn't reached yet.
+     */
+    public function usAvailability(string $externalId): JsonResponse
+    {
+        abort_unless(ctype_digit($externalId), 404);
+
+        try {
+            $availability = $this->printful->refreshAvailability($externalId);
+        } catch (\Throwable) {
+            return response()->json(['error' => "Couldn't check this product with Printful."], 502);
+        }
+
+        return response()->json(PrintfulAvailability::badgeFor($availability));
     }
 
     private function serviceFor(string $vendor): PrintfulService|CJService

@@ -4,6 +4,7 @@ namespace App\Services\Vendor;
 
 use App\Exceptions\VendorApiException;
 use App\Models\AppSetting;
+use App\Models\PrintfulAvailability;
 use App\Services\Design\DesignCanvasService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -74,9 +75,10 @@ class PrintfulService
      * print-on-demand blanks, not a marketplace with a "trending" concept,
      * so it's ignored here.
      *
-     * @return array{items: array<int, array<string, mixed>>, total_pages: int|null, total_records: int|null}
+     * @param  array<int, string>  $excludeIds  Products to leave out; `excluded` says how many matches that removed.
+     * @return array{items: array<int, array<string, mixed>>, total_pages: int|null, total_records: int|null, excluded: int}
      */
-    public function searchCatalog(?string $query = null, ?string $category = null, int $page = 1, ?string $sort = null, bool $trendingOnly = false): array
+    public function searchCatalog(?string $query = null, ?string $category = null, int $page = 1, ?string $sort = null, bool $trendingOnly = false, array $excludeIds = []): array
     {
         $response = $this->client()->get('/products');
 
@@ -96,7 +98,9 @@ class PrintfulService
             ));
         }
 
-        $items = $items->values();
+        $matchCount = $items->count();
+        $excludeLookup = array_flip($excludeIds);
+        $items = $items->reject(fn ($item) => isset($excludeLookup[$item['id']]))->values();
         $totalRecords = $items->count();
 
         return [
@@ -110,6 +114,7 @@ class PrintfulService
                 ])->values()->all(),
             'total_pages' => $totalRecords > 0 ? (int) ceil($totalRecords / self::PER_PAGE) : 1,
             'total_records' => $totalRecords,
+            'excluded' => $matchCount - $totalRecords,
         ];
     }
 
@@ -163,6 +168,54 @@ class PrintfulService
     {
         return ! isset($variant['availability_regions'])
             || array_key_exists('US', $variant['availability_regions']);
+    }
+
+    /**
+     * Every product id in Printful's catalog.
+     *
+     * @return array<int, string>
+     */
+    public function catalogProductIds(): array
+    {
+        $key = 'printful:catalog-ids';
+
+        if (($cached = Cache::get($key)) !== null) {
+            return $cached;
+        }
+
+        $ids = collect($this->client()->get('/products')->json('result', []))
+            ->map(fn ($item) => (string) $item['id'])
+            ->all();
+
+        if ($ids !== []) {
+            Cache::put($key, $ids, now()->addHours(6));
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Asks Printful where a catalog product ships and saves the answer for
+     * the research grid.
+     */
+    public function refreshAvailability(string $externalId): PrintfulAvailability
+    {
+        $variants = collect($this->client()->get("/products/{$externalId}")->json('result.variants', []));
+
+        $regions = $variants
+            ->flatMap(fn ($variant) => $variant['availability_regions'] ?? [])
+            // EU_LV, EU_ES... are warehouses within the EU entry.
+            ->reject(fn ($name, $code) => str_starts_with((string) $code, 'EU_'))
+            ->unique()
+            ->values()
+            ->all();
+
+        return PrintfulAvailability::updateOrCreate(['vendor_external_id' => $externalId], [
+            'us_variants' => $variants->filter(fn ($variant) => $this->variantShipsToUs($variant))->count(),
+            'total_variants' => $variants->count(),
+            'regions' => $regions,
+            'checked_at' => now(),
+        ]);
     }
 
     /**

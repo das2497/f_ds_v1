@@ -88,6 +88,14 @@
             </div>
         @endif
 
+        @if ($vendor === 'printful')
+            <div class="form-check form-switch mt-3">
+                <input type="hidden" name="us" value="all">
+                <input type="checkbox" role="switch" name="us" value="only" id="research-us-only" class="form-check-input" {{ $usOnly ? 'checked' : '' }} onchange="this.form.submit()">
+                <label class="form-check-label small" for="research-us-only">US only (hide products Printful doesn't ship to the US)</label>
+            </div>
+        @endif
+
         @if ($hasFilters)
             <div class="d-flex align-items-center flex-wrap gap-2 mt-3">
                 <span class="small text-muted-slate">Filters:</span>
@@ -125,6 +133,9 @@
                 @elseif ($page > 1)
                     · page {{ $page }}
                 @endif
+                @if ($hiddenCount > 0)
+                    · {{ number_format($hiddenCount) }} not shipped to the US hidden
+                @endif
             </div>
         </div>
     @endif
@@ -132,7 +143,9 @@
     @if (empty($results) && ! $error)
         <div class="table-admin p-5 text-center text-muted-slate">
             <i class="bi bi-search fs-2 d-block mb-2"></i>
-            @if ($hasFilters)
+            @if ($hiddenCount > 0)
+                Every match is hidden because Printful doesn't ship it to the US. Turn off "US only" to see {{ $hiddenCount === 1 ? 'it' : 'them' }}.
+            @elseif ($hasFilters)
                 No products matched your search. Try a different keyword or clear the category filter.
             @else
                 Search the {{ $vendorLabel }} catalog above to start sourcing products.
@@ -166,9 +179,14 @@
 
     <div class="row g-3" id="research-grid">
         @foreach ($results as $item)
-            @php $isSelected = $selectedExternalIds->contains($item['vendor_external_id']); @endphp
+            @php
+                $isSelected = $selectedExternalIds->contains($item['vendor_external_id']);
+                $usBadge = $usBadges[$item['vendor_external_id']] ?? null;
+                $notForUs = ! $isSelected && ($usBadge['status'] ?? null) === 'none';
+            @endphp
             <div class="col-6 col-md-4 col-lg-3 research-card-col"
                  data-external-id="{{ $item['vendor_external_id'] }}"
+                 @if ($usBadge) data-us-url="{{ route('admin.products-research-printful.us-availability', $item['vendor_external_id']) }}" @endif
                  data-score-url="{{ route($routeBase.'.score', $item['vendor_external_id']) }}">
                 <div class="research-card h-100 d-flex flex-column">
                     <a href="{{ route($routeBase.'.show', $item['vendor_external_id']) }}" class="text-decoration-none text-dark d-block">
@@ -182,6 +200,9 @@
                             <div class="research-card__title">{{ $item['title'] }}</div>
                         </a>
                         <div class="d-flex align-items-center flex-wrap gap-1 mb-2">
+                            @if ($usBadge)
+                                @include('admin.vendor-research._us-badge', ['badge' => $usBadge])
+                            @endif
                             @if ($item['variant_count'] > 0)
                                 <span class="badge rounded-pill bg-light text-dark border">{{ $item['variant_count'] }} {{ Str::plural('variant', $item['variant_count']) }}</span>
                             @endif
@@ -195,8 +216,12 @@
                             @endif
                             <form action="{{ route($routeBase.'.select', $item['vendor_external_id']) }}" method="POST">
                                 @csrf
-                                <button type="submit" class="btn btn-sm w-100 {{ $isSelected ? 'btn-accent' : 'btn-outline-secondary' }}" {{ $isSelected ? 'disabled' : '' }}>
-                                    <i class="bi {{ $isSelected ? 'bi-check-lg' : 'bi-plus-lg' }}"></i> {{ $isSelected ? 'Added to Selection' : 'Add to Selection' }}
+                                <button type="submit" class="btn btn-sm w-100 {{ $isSelected ? 'btn-accent' : 'btn-outline-secondary' }}" {{ $isSelected || $notForUs ? 'disabled' : '' }} @unless ($isSelected) data-us-add @endunless>
+                                    @if ($notForUs)
+                                        Not available for US
+                                    @else
+                                        <i class="bi {{ $isSelected ? 'bi-check-lg' : 'bi-plus-lg' }}"></i> {{ $isSelected ? 'Added to Selection' : 'Add to Selection' }}
+                                    @endif
                                 </button>
                             </form>
                         </div>
@@ -208,7 +233,7 @@
 
     @if (! empty($results) && ($page > 1 || $hasNextPage))
         @php
-            $pageUrl = fn ($p) => route($routeBase, array_filter(['q' => $query, 'category' => $category, 'sort' => $sort, 'trending' => $trending ? 1 : null, 'page' => $p]));
+            $pageUrl = fn ($p) => route($routeBase, array_filter(['q' => $query, 'category' => $category, 'sort' => $sort, 'trending' => $trending ? 1 : null, 'us' => $vendor === 'printful' && ! $usOnly ? 'all' : null, 'page' => $p]));
 
             // Build the window of page numbers to show around the current
             // page, always pinning the first and last page — matches

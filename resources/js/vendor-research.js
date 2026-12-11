@@ -145,3 +145,44 @@ document.addEventListener('DOMContentLoaded', function () {
 
     fetchExistingScores();
 });
+
+/* US shipping badges (Printful only) — the server already knows most
+ * products; any card still "unknown" is looked up one at a time so a page
+ * view never bursts against Printful's rate limit.
+ */
+document.addEventListener('DOMContentLoaded', function () {
+    var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    var pending = Array.prototype.slice.call(document.querySelectorAll('.research-card-col[data-us-url]'))
+        .filter(function (card) { return card.querySelector('[data-us-status="unknown"]'); });
+    var badgeClasses = { full: 'text-bg-success', partial: 'text-bg-warning', none: 'text-bg-danger', unknown: 'text-bg-secondary' };
+
+    function applyAvailability(card, data) {
+        var badge = card.querySelector('[data-us-badge]');
+        badge.textContent = data.label;
+        badge.title = data.title;
+        badge.dataset.usStatus = data.status;
+        badge.className = 'badge rounded-pill ' + (badgeClasses[data.status] || badgeClasses.unknown);
+
+        var addButton = card.querySelector('[data-us-add]');
+        if (data.status === 'none' && addButton) {
+            addButton.disabled = true;
+            addButton.textContent = 'Not available for US';
+        }
+    }
+
+    function next() {
+        var card = pending.shift();
+        if (!card) return;
+
+        fetch(card.dataset.usUrl, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': csrfMeta.content, Accept: 'application/json' },
+        })
+            .then(function (res) { return res.ok ? res.json() : null; })
+            .then(function (data) { if (data) applyAvailability(card, data); })
+            .catch(function () { /* the badge just stays "unknown" */ })
+            .finally(next);
+    }
+
+    next();
+});
