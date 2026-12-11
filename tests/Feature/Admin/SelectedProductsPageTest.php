@@ -116,4 +116,40 @@ class SelectedProductsPageTest extends TestCase
 
         $this->get(route('admin.products-selected', ['q' => 'zzz']))->assertSee('No products match these filters');
     }
+
+    public function test_bulk_delete_removes_only_the_ticked_products_and_keeps_listed_ones(): void
+    {
+        $ticked = $this->candidate('Ticked');
+        $this->candidate('Not ticked');
+        $listed = $this->candidate('Listed', ['status' => 'listed'], true);
+
+        $this->delete(route('admin.products-selected.bulk-destroy'), ['ids' => [$ticked->id, $listed->id]])
+            ->assertSessionHas('status', '1 product removed from selection. 1 kept because it has a store product.');
+
+        $this->assertEqualsCanonicalizing(['Not ticked', 'Listed'], VendorProductCandidate::pluck('title')->all());
+    }
+
+    public function test_bulk_delete_can_include_listed_products_without_deleting_the_store_product(): void
+    {
+        $listed = $this->candidate('Listed', ['status' => 'listed'], true);
+
+        $this->delete(route('admin.products-selected.bulk-destroy'), ['ids' => [$listed->id], 'include_listed' => '1'])
+            ->assertSessionHas('status');
+
+        $this->assertSame(0, VendorProductCandidate::count());
+        $this->assertSame(1, Product::count());
+    }
+
+    public function test_bulk_delete_needs_a_selection_and_admin_access(): void
+    {
+        $candidate = $this->candidate('Mug');
+
+        $this->delete(route('admin.products-selected.bulk-destroy'))->assertSessionHasErrors('ids');
+
+        $this->actingAs(User::factory()->create())
+            ->delete(route('admin.products-selected.bulk-destroy'), ['ids' => [$candidate->id]])
+            ->assertForbidden();
+
+        $this->assertSame(1, VendorProductCandidate::count());
+    }
 }

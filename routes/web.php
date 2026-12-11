@@ -152,6 +152,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
         ->defaults('vendor', 'cj')->name('products-research-cjd.score');
 
     Route::get('/products-selected', [SelectedProductController::class, 'index'])->name('products-selected');
+    Route::delete('/products-selected', [SelectedProductController::class, 'bulkDestroy'])->name('products-selected.bulk-destroy');
     Route::delete('/products-selected/{candidate}', [SelectedProductController::class, 'destroy'])->name('products-selected.destroy');
 });
 

@@ -32,6 +32,9 @@
         .sp-filters { display: grid; grid-template-columns: minmax(220px, 1fr) repeat(4, auto); gap: .5rem; }
         .sp-chip { background: var(--color-surface); }
         .sp-thumb { width: 56px; height: 56px; flex-shrink: 0; border-radius: 10px; object-fit: cover; background: var(--color-bg); }
+        .sp-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; min-height: 31px; margin-bottom: .75rem; }
+        .sp-row:has(.sp-check:checked) { --bs-table-bg: rgba(37, 99, 235, .08); }
+        .sp-check, #spSelectAll, #spIncludeListed { border-color: var(--color-text-muted); }
         .sp-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
         .sp-table { --bs-table-bg: transparent; }
         .sp-table td { padding-top: .75rem; padding-bottom: .75rem; }
@@ -53,6 +56,10 @@
     @if (session('status'))
         <div class="alert alert-success">{{ session('status') }}</div>
     @endif
+
+    @error('ids')
+        <div class="alert alert-danger">{{ $message }}</div>
+    @enderror
 
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div class="small text-muted-slate">Products you picked from suppliers. Set a price and publish them to your store.</div>
@@ -119,6 +126,18 @@
     @endif
 
     <div class="table-admin p-3">
+        @if ($candidates->isNotEmpty())
+            <div class="sp-bulk">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="spSelectAll" autocomplete="off">
+                    <label class="form-check-label small" for="spSelectAll">Select all on this page</label>
+                </div>
+                <div class="d-none align-items-center gap-2" id="spBulkActions">
+                    <span class="small fw-semibold" aria-live="polite"><span data-sp-count>0</span> selected</span>
+                    <button type="button" class="btn btn-sm btn-danger" data-bs-toggle="modal" data-bs-target="#spBulkModal"><i class="bi bi-trash3"></i> Delete selected</button>
+                </div>
+            </div>
+        @endif
         <table class="table table-admin sp-table align-middle mb-0">
             <thead>
                 <tr><th>Product</th><th>Source</th><th>Cost</th><th>Store price</th><th>Added</th><th>Status</th><th class="text-end">Actions</th></tr>
@@ -134,6 +153,7 @@
                     <tr class="sp-row">
                         <td>
                             <div class="d-flex align-items-center gap-3">
+                                <input class="form-check-input sp-check flex-shrink-0 m-0" type="checkbox" name="ids[]" value="{{ $candidate->id }}" form="spBulkForm" autocomplete="off" aria-label="Select {{ $candidate->title }}" @if ($listing) data-listed @endif>
                                 <img class="sp-thumb" src="{{ $candidate->preview_image_url ?: 'https://placehold.co/100x100/F8FAFC/64748B?text=No+Image' }}" alt="" loading="lazy">
                                 <div style="min-width:0">
                                     <span class="sp-title" title="{{ $candidate->title }}">{{ $candidate->title }}</span>
@@ -191,6 +211,73 @@
             </tbody>
         </table>
     </div>
+
+    @if ($candidates->isNotEmpty())
+        <div class="modal fade" id="spBulkModal" tabindex="-1" aria-labelledby="spBulkTitle" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <form action="{{ route('admin.products-selected.bulk-destroy') }}" method="POST" class="modal-content" id="spBulkForm">
+                    @csrf
+                    @method('DELETE')
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="spBulkTitle">Delete <span data-sp-count>0</span> selected?</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-0">They will be removed from your selected products. This cannot be undone.</p>
+                        <div class="alert alert-warning mt-3 mb-0" id="spListedNotice">
+                            <div class="mb-2"><strong data-sp-listed>0</strong> of them already have a store product, so they will be kept. Deleting them leaves the store product in place but cuts its link to the supplier.</div>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" name="include_listed" value="1" id="spIncludeListed" autocomplete="off">
+                                <label class="form-check-label" for="spIncludeListed">Delete those too</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-danger" id="spBulkSubmit">Delete</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script>
+            (function () {
+                var checks = Array.from(document.querySelectorAll('.sp-check'));
+                var all = document.getElementById('spSelectAll');
+                var actions = document.getElementById('spBulkActions');
+                var includeListed = document.getElementById('spIncludeListed');
+                var submit = document.getElementById('spBulkSubmit');
+
+                function refresh() {
+                    var checked = checks.filter(function (c) { return c.checked; });
+                    var listed = checked.filter(function (c) { return c.hasAttribute('data-listed'); }).length;
+                    var deleting = checked.length - (includeListed.checked ? 0 : listed);
+
+                    all.checked = checked.length === checks.length;
+                    all.indeterminate = checked.length > 0 && !all.checked;
+                    actions.classList.toggle('d-none', checked.length === 0);
+                    actions.classList.toggle('d-flex', checked.length > 0);
+                    document.querySelectorAll('[data-sp-count]').forEach(function (el) { el.textContent = checked.length; });
+                    document.querySelector('[data-sp-listed]').textContent = listed;
+                    document.getElementById('spListedNotice').classList.toggle('d-none', listed === 0);
+                    submit.textContent = 'Delete ' + deleting;
+                    submit.disabled = deleting === 0;
+                }
+
+                all.addEventListener('change', function () {
+                    checks.forEach(function (c) { c.checked = all.checked; });
+                    refresh();
+                });
+                checks.forEach(function (c) { c.addEventListener('change', refresh); });
+                includeListed.addEventListener('change', refresh);
+                // Every time the dialog opens, listed products are safe again.
+                document.getElementById('spBulkModal').addEventListener('show.bs.modal', function () {
+                    includeListed.checked = false;
+                    refresh();
+                });
+                refresh();
+            })();
+        </script>
+    @endif
 
     @if ($candidates->total() > 0)
         <div class="d-flex align-items-center flex-wrap gap-3 mt-3">

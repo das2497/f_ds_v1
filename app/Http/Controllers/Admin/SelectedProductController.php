@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\VendorProductCandidate;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class SelectedProductController extends Controller
@@ -109,6 +111,39 @@ class SelectedProductController extends Controller
         $candidate->delete();
 
         return back()->with('status', 'Removed from selection.');
+    }
+
+    /**
+     * Removes the ticked selections. Ones with a store product are kept
+     * unless explicitly included, because removing them cuts that product's
+     * link to its supplier.
+     */
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'max:'.max(self::PER_PAGE)],
+            'ids.*' => ['integer'],
+            'include_listed' => ['nullable', 'boolean'],
+        ], ['ids.required' => 'Select at least one product to remove.']);
+
+        $selected = $this->selections()->whereIn('id', $validated['ids']);
+        $selectedCount = $selected->count();
+
+        $removed = $selected
+            ->when(! $request->boolean('include_listed'), fn (Builder $query) => $query->whereDoesntHave('products'))
+            ->delete();
+        $kept = $selectedCount - $removed;
+
+        if ($removed > 0) {
+            AuditLog::record('Selected Products Removed', "{$removed} removed in bulk");
+        }
+
+        $message = "{$removed} ".Str::plural('product', $removed).' removed from selection.';
+        if ($kept > 0) {
+            $message .= " {$kept} kept because ".($kept === 1 ? 'it has a store product.' : 'they have a store product.');
+        }
+
+        return back()->with('status', $message);
     }
 
     /**
