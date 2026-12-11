@@ -277,3 +277,5 @@ Route::get('/migrate', function () {
 });
 
 require __DIR__.'/auth.php';
+
+# routes
