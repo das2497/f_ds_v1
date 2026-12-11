@@ -5,6 +5,8 @@
 
 .ds-root { background: var(--color-bg, #F8FAFC); color: var(--color-text, #0F172A); }
 .ds-app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+/* Fabric's hidden typing field: fixed, so it can't scroll the modal. */
+.ds-app > textarea[data-fabric] { position: fixed !important; }
 .ds-header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--color-border); background: var(--color-surface, #fff); }
 .ds-header__title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ds-body { display: grid; grid-template-columns: 72px 280px 1fr; min-height: 0; }

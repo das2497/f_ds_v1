@@ -236,7 +236,13 @@ export class DesignStudio {
             return;
         }
         clearTimeout(this.livePreviewTimer);
-        this.livePreviewTimer = setTimeout(() => this.renderLivePreview(), 250);
+        this.livePreviewTimer = setTimeout(() => {
+            // Rendering deselects everything, which would stop the user's
+            // typing; leaving the text box schedules another refresh.
+            if (!this.canvas.getActiveObject()?.isEditing) {
+                this.renderLivePreview();
+            }
+        }, 250);
     }
 
     /** Current placement's design as a small transparent PNG, without selection handles. */
@@ -296,6 +302,16 @@ export class DesignStudio {
             preserveObjectStacking: true,
             selectionColor: 'rgba(37, 99, 235, .08)',
             selectionBorderColor: '#2563EB',
+        });
+
+        // Fabric types through a hidden <textarea> it adds to <body> by
+        // default. The Bootstrap modal's focus trap pulls focus back out of
+        // anything outside the modal, so keystrokes never reached the text —
+        // keep the textarea inside the studio. Covers new and loaded text.
+        this.canvas.on('object:added', ({ target }) => {
+            if (target instanceof fabric.IText) {
+                target.hiddenTextareaContainer = this.app;
+            }
         });
 
         const onChange = () => this.recordHistory();
