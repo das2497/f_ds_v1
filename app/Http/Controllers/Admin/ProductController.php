@@ -360,7 +360,7 @@ class ProductController extends Controller
             return $product;
         });
 
-        if ($warning = $this->deactivateIfMissingDesign($product)) {
+        if ($warning = $this->deactivateIfUnsellable($product)) {
             return redirect()->route('admin.products')
                 ->with('status', "\"{$product->title}\" was saved as a draft.")
                 ->withErrors(['is_active' => $warning]);
@@ -387,13 +387,26 @@ class ProductController extends Controller
     }
 
     /**
-     * Saves still go through, but a ready-made Printful product whose
-     * active variants lack a design is kept off the storefront (as a
-     * draft) rather than being sold and failing after payment.
+     * Why Printful would reject this product's orders, or null when it can
+     * be sold as-is.
      */
-    private function deactivateIfMissingDesign(Product $product): ?string
+    private function unsellableMessage(Product $product): ?string
     {
-        if (! $product->is_active || ! ($message = $this->missingDesignMessage($product))) {
+        if ($product->hasActiveVariant() && ! $product->shipsToUs()) {
+            return "\"{$product->title}\" can't be Active: Printful doesn't ship it to the US.";
+        }
+
+        return $this->missingDesignMessage($product);
+    }
+
+    /**
+     * Saves still go through, but a Printful product whose orders would
+     * be rejected (no design, or not shipped to the US) is kept off the
+     * storefront as a draft rather than failing after payment.
+     */
+    private function deactivateIfUnsellable(Product $product): ?string
+    {
+        if (! $product->is_active || ! ($message = $this->unsellableMessage($product))) {
             return null;
         }
 
@@ -408,8 +421,8 @@ class ProductController extends Controller
             return back()->withErrors(['is_active' => "\"{$product->title}\" has no active variants yet — add or fetch them on its edit page before activating it."]);
         }
 
-        if (! $product->is_active && ($missing = $this->missingDesignMessage($product))) {
-            return back()->withErrors(['is_active' => $missing]);
+        if (! $product->is_active && ($blocker = $this->unsellableMessage($product))) {
+            return back()->withErrors(['is_active' => $blocker]);
         }
 
         $product->update(['is_active' => ! $product->is_active]);
@@ -666,7 +679,7 @@ class ProductController extends Controller
             );
         }
 
-        if ($warning = $this->deactivateIfMissingDesign($product->refresh())) {
+        if ($warning = $this->deactivateIfUnsellable($product->refresh())) {
             return back()->with('status', 'Product updated.')->withErrors(['is_active' => $warning]);
         }
 

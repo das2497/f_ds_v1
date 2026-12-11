@@ -17,6 +17,15 @@
         </div>
     @endif
 
+    @if (session('error'))
+        <div class="alert alert-danger">{{ session('error') }}</div>
+    @endif
+
+    @php($notForUs = $product && ! ($product['ships_to_us'] ?? true))
+    @if ($notForUs && ! session('error'))
+        <div class="alert alert-danger">Printful doesn't ship this product to the US, so it can't be added to your store.</div>
+    @endif
+
     @if ($product)
         <div class="row g-4">
             <div class="col-lg-5">
@@ -105,7 +114,7 @@
                 <div class="d-flex gap-2">
                     <form action="{{ route($routeBase.'.select', $externalId) }}" method="POST" class="flex-grow-1">
                         @csrf
-                        <button type="submit" class="btn btn-accent btn-lg w-100" {{ $isSelected ? 'disabled' : '' }}>
+                        <button type="submit" class="btn btn-accent btn-lg w-100" {{ $isSelected || $notForUs ? 'disabled' : '' }}>
                             <i class="bi {{ $isSelected ? 'bi-check-lg' : 'bi-plus-lg' }}"></i> {{ $isSelected ? 'Added to Selection' : 'Add to Selection' }}
                         </button>
                     </form>

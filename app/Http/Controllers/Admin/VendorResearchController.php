@@ -116,6 +116,10 @@ class VendorResearchController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
+        if (! ($product['ships_to_us'] ?? true)) {
+            return back()->with('error', "\"{$product['title']}\" can't be added: Printful doesn't ship it to the US.");
+        }
+
         VendorProductCandidate::updateOrCreate(
             ['vendor' => $vendor, 'vendor_external_id' => $externalId],
             [

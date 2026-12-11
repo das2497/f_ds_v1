@@ -5,7 +5,9 @@ namespace App\Services\Vendor;
 use App\Exceptions\VendorApiException;
 use App\Models\AppSetting;
 use App\Services\Design\DesignCanvasService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Wraps the Printful Catalog API (https://api.printful.com).
@@ -120,7 +122,13 @@ class PrintfulService
         $result = $response->json('result', []);
 
         $product = $result['product'] ?? [];
-        $variants = collect($result['variants'] ?? []);
+        $allVariants = collect($result['variants'] ?? []);
+
+        // Only the variants we can actually sell. A product with none keeps
+        // its full list so the research page can still show what it is, but
+        // 'ships_to_us' stops it from being imported.
+        $usVariants = $allVariants->filter(fn ($variant) => $this->variantShipsToUs($variant));
+        $variants = $usVariants->isEmpty() ? $allVariants : $usVariants;
 
         return [
             'vendor_external_id' => (string) ($product['id'] ?? $externalId),
@@ -129,6 +137,7 @@ class PrintfulService
             'preview_image_url' => $product['image'] ?? null,
             'category_hint' => $product['type_name'] ?? null,
             'base_cost' => (float) ($variants->first()['price'] ?? 0),
+            'ships_to_us' => $allVariants->isEmpty() || $usVariants->isNotEmpty(),
             'variants' => $variants->map(fn ($variant) => [
                 'vendor_sku' => (string) ($variant['sku'] ?? $variant['id']),
                 'option_label' => trim(($variant['color'] ?? '').' / '.($variant['size'] ?? ''), ' /'),
@@ -140,6 +149,54 @@ class PrintfulService
                 'in_stock' => (bool) ($variant['in_stock'] ?? true),
             ])->values()->all(),
         ];
+    }
+
+    /**
+     * Some Printful products are region-locked (e.g. Japan only) and their
+     * orders are rejected for a US address, so only variants Printful
+     * lists for the US count. Missing region data is treated as available;
+     * an empty list means Printful offers the variant nowhere.
+     *
+     * @param  array<string, mixed>  $variant
+     */
+    private function variantShipsToUs(array $variant): bool
+    {
+        return ! isset($variant['availability_regions'])
+            || array_key_exists('US', $variant['availability_regions']);
+    }
+
+    /**
+     * Which of a catalog product's variants ship to the US, keyed by
+     * vendor SKU. Cached because the storefront asks on every add-to-cart
+     * and checkout. When Printful can't be reached the result is empty
+     * (unknown) for a few minutes, so an outage there never stops sales.
+     *
+     * @return array<string, bool>
+     */
+    public function usAvailability(string $externalId): array
+    {
+        if (! $this->configured()) {
+            return [];
+        }
+
+        $key = "printful:us-availability:{$externalId}";
+
+        if (($cached = Cache::get($key)) !== null) {
+            return $cached;
+        }
+
+        try {
+            $availability = collect($this->client()->timeout(5)->get("/products/{$externalId}")->json('result.variants', []))
+                ->mapWithKeys(fn ($variant) => [(string) ($variant['sku'] ?? $variant['id']) => $this->variantShipsToUs($variant)])
+                ->all();
+        } catch (\Throwable $e) {
+            Log::warning('Printful US availability check failed', ['product' => $externalId, 'message' => $e->getMessage()]);
+            $availability = [];
+        }
+
+        Cache::put($key, $availability, $availability === [] ? now()->addMinutes(5) : now()->addHours(6));
+
+        return $availability;
     }
 
     /**

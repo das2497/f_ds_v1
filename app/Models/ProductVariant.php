@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Vendor\PrintfulService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -62,5 +63,20 @@ class ProductVariant extends Model
     public function canBeFulfilledWith(?array $customerDesign): bool
     {
         return ! $this->needsPrintfulDesign() || self::designHasPrintFile($customerDesign);
+    }
+
+    /**
+     * False only when Printful says it can't send this variant to the US —
+     * the only country this store ships to.
+     */
+    public function shipsToUs(): bool
+    {
+        $candidate = $this->product?->source_vendor === 'printful' ? $this->product->vendorProductCandidate : null;
+
+        if ($candidate?->vendor !== 'printful') {
+            return true;
+        }
+
+        return app(PrintfulService::class)->usAvailability($candidate->vendor_external_id)[(string) $this->vendor_sku] ?? true;
     }
 }

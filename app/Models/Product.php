@@ -122,6 +122,18 @@ class Product extends Model
             ->values();
     }
 
+    /**
+     * Whether at least one active variant can be sent to the US. Single
+     * variants that can't are blocked at add-to-cart and checkout instead.
+     */
+    public function shipsToUs(): bool
+    {
+        return $this->source_vendor !== 'printful'
+            || $this->variants()->where('is_active', true)->get()
+                ->each(fn (ProductVariant $variant) => $variant->setRelation('product', $this))
+                ->contains(fn (ProductVariant $variant) => $variant->shipsToUs());
+    }
+
     public function isPurchasedBy(?User $user): bool
     {
         if (! $user) {

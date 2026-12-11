@@ -45,6 +45,10 @@ class CartController extends Controller
         $variant = ProductVariant::findOrFail($validated['product_variant_id']);
         abort_if($variant->stock_status === 'out_of_stock' || ! $variant->is_active, 422, 'This item is out of stock.');
 
+        if (! $variant->shipsToUs()) {
+            return back()->withErrors(['product_variant_id' => 'Sorry, this option can\'t be shipped to the US.']);
+        }
+
         $designData = $this->decodeDesignData($validated['design_data'] ?? null, $variant);
 
         if (! $variant->canBeFulfilledWith($designData)) {

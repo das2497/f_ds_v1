@@ -82,7 +82,7 @@ class CheckoutController extends Controller
         ]);
 
         $cart = $this->cartResolver->resolve($request);
-        $cart->load('items.variant.product');
+        $cart->load('items.variant.product.vendorProductCandidate');
 
         if ($cart->items->isEmpty()) {
             return redirect()->route('cart.index')->with('error', 'Your cart is empty.');
@@ -101,6 +101,13 @@ class CheckoutController extends Controller
                 $item->variant->canBeFulfilledWith($item->design_data),
                 422,
                 "\"{$item->variant->product->title}\" is not available to order right now — please remove it from your cart."
+            );
+
+            // Likewise a region-locked Printful item (e.g. Japan only).
+            abort_unless(
+                $item->variant->shipsToUs(),
+                422,
+                "\"{$item->variant->product->title}\" can't be shipped to the US — please remove it from your cart."
             );
         }
 
