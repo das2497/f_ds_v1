@@ -194,6 +194,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::delete('/products/import-sheet/status', [ProductSheetImportController::class, 'dismiss'])->name('products.import-sheet.dismiss');
     Route::post('/products/delete-sheet/preview', [ProductSheetDeleteController::class, 'preview'])->name('products.delete-sheet.preview');
     Route::delete('/products/delete-sheet', [ProductSheetDeleteController::class, 'destroy'])->name('products.delete-sheet');
+    Route::delete('/products', [AdminProductController::class, 'bulkDestroy'])->name('products.bulk-destroy');
     Route::put('/products/{product}/toggle-status', [AdminProductController::class, 'toggleStatus'])->name('products.toggle-status');
     Route::delete('/products/{product}', [AdminProductController::class, 'destroy'])->name('products.destroy');
 
@@ -276,4 +277,3 @@ Route::get('/migrate', function () {
 });
 
 require __DIR__.'/auth.php';
-

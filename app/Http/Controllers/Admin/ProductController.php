@@ -9,10 +9,12 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\VendorProductCandidate;
+use App\Services\GoogleSheets\ProductCatalogSheetDeleter;
 use App\Services\GoogleSheets\ProductSheetImportStatus;
 use App\Services\Html\DescriptionSanitizer;
 use App\Services\Images\ImageOptimizer;
 use App\Services\Vendor\PrintfulService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -28,47 +30,121 @@ class ProductController extends Controller
 {
     private const MAX_VIDEO_KB = 20480;
 
-    private const SORT_OPTIONS = [
-        'newest', 'oldest',
-        'title_asc', 'title_desc',
-        'variants_asc', 'variants_desc',
-        'origin_asc', 'origin_desc',
-        'price_asc', 'price_desc',
-        'status_asc', 'status_desc',
+    public const ORIGINS = ['printful' => 'Printful', 'cj' => 'CJDropshipping', 'aliexpress' => 'AliExpress', 'manual' => 'Manual'];
+
+    /** label, minimum (inclusive), maximum (exclusive) */
+    public const PRICES = [
+        'under10' => ['Under $10', null, 10],
+        '10to25' => ['$10 – $25', 10, 25],
+        '25to50' => ['$25 – $50', 25, 50],
+        '50to100' => ['$50 – $100', 50, 100],
+        'over100' => ['$100 and over', 100, null],
     ];
+
+    public const ISSUES = [
+        'no_category' => 'No category',
+        'no_photos' => 'No photos',
+        'no_variants' => 'No active variants',
+    ];
+
+    /** label, column, direction */
+    public const SORTS = [
+        'newest' => ['Newest first', 'created_at', 'desc'],
+        'oldest' => ['Oldest first', 'created_at', 'asc'],
+        'title_asc' => ['Name A–Z', 'title', 'asc'],
+        'title_desc' => ['Name Z–A', 'title', 'desc'],
+        'price_asc' => ['Price: low to high', 'price', 'asc'],
+        'price_desc' => ['Price: high to low', 'price', 'desc'],
+        'variants_asc' => ['Fewest variants', 'variants_count', 'asc'],
+        'variants_desc' => ['Most variants', 'variants_count', 'desc'],
+        'origin_asc' => ['Origin A–Z', 'source_vendor', 'asc'],
+        'origin_desc' => ['Origin Z–A', 'source_vendor', 'desc'],
+        'status_asc' => ['Inactive first', 'is_active', 'asc'],
+        'status_desc' => ['Active first', 'is_active', 'desc'],
+    ];
+
+    public const PER_PAGE = [20, 50, 100];
 
     public function __construct(
         private readonly PrintfulService $printful,
         private readonly ImageOptimizer $imageOptimizer,
     ) {}
 
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
-        $sort = in_array($request->string('sort')->toString(), self::SORT_OPTIONS, true)
-            ? $request->string('sort')->toString()
-            : 'newest';
+        $categories = Category::orderBy('name')->pluck('name', 'id');
 
-        $products = Product::withCount('variants')
-            ->when($request->filled('q'), fn ($q) => $q->where('title', 'like', '%'.$request->string('q').'%'))
-            ->when($request->filled('origin'), fn ($q) => $q->where('source_vendor', $request->string('origin')))
-            ->when($sort === 'title_asc', fn ($q) => $q->orderBy('title'))
-            ->when($sort === 'title_desc', fn ($q) => $q->orderByDesc('title'))
-            ->when($sort === 'variants_asc', fn ($q) => $q->orderBy('variants_count'))
-            ->when($sort === 'variants_desc', fn ($q) => $q->orderByDesc('variants_count'))
-            ->when($sort === 'origin_asc', fn ($q) => $q->orderBy('source_vendor'))
-            ->when($sort === 'origin_desc', fn ($q) => $q->orderByDesc('source_vendor'))
-            ->when($sort === 'price_asc', fn ($q) => $q->orderBy('price'))
-            ->when($sort === 'price_desc', fn ($q) => $q->orderByDesc('price'))
-            ->when($sort === 'status_asc', fn ($q) => $q->orderBy('is_active'))
-            ->when($sort === 'status_desc', fn ($q) => $q->orderByDesc('is_active'))
-            ->when($sort === 'oldest', fn ($q) => $q->oldest())
-            ->when($sort === 'newest', fn ($q) => $q->latest())
-            ->paginate(20)
+        // Unknown values are ignored, so an old bookmark never errors.
+        $pick = fn (string $key, array $options, ?string $default = null): ?string => array_key_exists($value = $request->string($key)->toString(), $options) ? $value : $default;
+
+        $filters = [
+            'q' => trim($request->string('q')->toString()),
+            'status' => $pick('status', ['active' => 1, 'inactive' => 1]),
+            'origin' => $pick('origin', self::ORIGINS),
+            'category' => $pick('category', $categories->all()),
+            'price' => $pick('price', self::PRICES),
+            'issue' => $pick('issue', self::ISSUES),
+        ];
+        $sort = $pick('sort', self::SORTS, 'newest');
+        $perPage = in_array($request->integer('per_page'), self::PER_PAGE, true) ? $request->integer('per_page') : self::PER_PAGE[0];
+
+        // Everything except the status, so each status tab can show how
+        // many of the current search results it holds.
+        $matching = Product::query();
+        $this->applyListFilters($matching, $filters);
+
+        $statusCounts = [
+            'active' => $matching->clone()->where('is_active', true)->count(),
+            'inactive' => $matching->clone()->where('is_active', false)->count(),
+        ];
+
+        [, $column, $direction] = self::SORTS[$sort];
+        $products = $matching
+            ->withCount('variants')
+            ->when($filters['status'], fn (Builder $query, string $status) => $query->where('is_active', $status === 'active'))
+            ->orderBy($column, $direction)
+            ->orderByDesc('id')
+            ->paginate($perPage)
             ->withQueryString();
+
+        // Deleting the last item on the last page would leave it empty.
+        if ($products->isEmpty() && $products->currentPage() > 1) {
+            return redirect($products->url($products->lastPage()));
+        }
 
         $sheetImport = app(ProductSheetImportStatus::class)->current();
 
-        return view('admin.products.index', compact('products', 'sort', 'sheetImport'));
+        return view('admin.products.index', compact('products', 'filters', 'categories', 'sort', 'perPage', 'statusCounts', 'sheetImport'));
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     * @param  array<string, string|null>  $filters
+     */
+    private function applyListFilters(Builder $query, array $filters): void
+    {
+        if ($filters['q'] !== '') {
+            $like = '%'.$filters['q'].'%';
+            $query->where(fn (Builder $q) => $q
+                ->where('title', 'like', $like)
+                ->orWhereHas('variants', fn (Builder $variant) => $variant->where('sku', 'like', $like)));
+        }
+
+        $query->when($filters['origin'], fn (Builder $q, string $origin) => $q->where('source_vendor', $origin))
+            ->when($filters['category'], fn (Builder $q, string $category) => $q->where('category_id', $category));
+
+        if ($filters['price']) {
+            [, $min, $max] = self::PRICES[$filters['price']];
+            $query->when($min !== null, fn (Builder $q) => $q->where('price', '>=', $min))
+                ->when($max !== null, fn (Builder $q) => $q->where('price', '<', $max));
+        }
+
+        match ($filters['issue']) {
+            'no_category' => $query->whereNull('category_id'),
+            'no_photos' => $query->where(fn (Builder $q) => $q->whereNull('images')->orWhereJsonLength('images', 0)),
+            'no_variants' => $query->whereDoesntHave('variants', fn (Builder $variant) => $variant->where('is_active', true)),
+            default => null,
+        };
     }
 
     public function create(VendorProductCandidate $candidate): View
@@ -443,7 +519,63 @@ class ProductController extends Controller
 
         AuditLog::record('Product Deleted', "\"{$title}\" (#{$product->id})");
 
-        return redirect()->route('admin.products')->with('status', "\"{$title}\" was deleted.");
+        return $this->backToList()->with('status', "\"{$title}\" was deleted.");
+    }
+
+    /**
+     * Deletes the ticked products. Any with an order not yet sent to its
+     * supplier is kept: fulfillment reads the supplier's variant ID from
+     * the product, so deleting it would make that paid order fail.
+     */
+    public function bulkDestroy(Request $request, ProductCatalogSheetDeleter $deleter): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'max:'.max(self::PER_PAGE)],
+            'ids.*' => ['integer'],
+        ], ['ids.required' => 'Select at least one product to delete.']);
+
+        $selectedIds = Product::whereIn('id', $validated['ids'])->pluck('id');
+        $awaitingOrderIds = $this->productIdsWithUnsentOrders($selectedIds);
+        $deleted = $deleter->delete($selectedIds->diff($awaitingOrderIds)->values()->all());
+
+        if ($deleted > 0) {
+            AuditLog::record('Product Deleted', "{$deleted} deleted in bulk: #".$selectedIds->diff($awaitingOrderIds)->implode(', #'));
+        }
+
+        $message = "{$deleted} ".Str::plural('product', $deleted).' deleted.';
+        if ($awaitingOrderIds->isNotEmpty()) {
+            $kept = $awaitingOrderIds->count();
+            $message .= " {$kept} kept because ".($kept === 1 ? 'it has' : 'they have').' an order not yet sent to the supplier.';
+        }
+
+        return $this->backToList()->with('status', $message);
+    }
+
+    /**
+     * @param  Collection<int, int>  $productIds
+     * @return Collection<int, int>
+     */
+    private function productIdsWithUnsentOrders(Collection $productIds): Collection
+    {
+        return DB::table('order_items')
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->join('product_variants', 'product_variants.id', '=', 'order_items.product_variant_id')
+            ->whereIn('product_variants.product_id', $productIds)
+            ->whereIn('orders.status', ['pending_payment', 'paid'])
+            ->whereNotExists(fn ($query) => $query->from('vendor_order_items')
+                ->join('vendor_orders', 'vendor_orders.id', '=', 'vendor_order_items.vendor_order_id')
+                ->whereColumn('vendor_order_items.order_item_id', 'order_items.id')
+                ->where('vendor_orders.status', 'submitted'))
+            ->distinct()
+            ->pluck('product_variants.product_id');
+    }
+
+    /**
+     * The list as the admin left it — same filters and page.
+     */
+    private function backToList(): RedirectResponse
+    {
+        return redirect()->back(fallback: route('admin.products'));
     }
 
     public function destroyVariant(ProductVariant $variant): RedirectResponse
