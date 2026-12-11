@@ -1,131 +1,210 @@
+@php
+    use App\Http\Controllers\Admin\SelectedProductController as Selected;
+
+    // Only non-default values, so URLs stay short. Page always resets.
+    $params = array_filter($filters + ['sort' => $sort === 'newest' ? null : $sort, 'per_page' => $perPage === 25 ? null : $perPage], 'filled');
+    $urlWith = fn (array $changes) => route('admin.products-selected', array_filter(array_merge($params, $changes), 'filled'));
+
+    $chips = array_filter([
+        'q' => $filters['q'] !== '' ? "“{$filters['q']}”" : null,
+        'source' => $filters['source'] ? Selected::SOURCES[$filters['source']] : null,
+        'cost' => $filters['cost'] ? 'Cost: '.Selected::COSTS[$filters['cost']][0] : null,
+        'added' => $filters['added'] ? 'Added: '.Selected::ADDED[$filters['added']] : null,
+        'stage' => $filters['stage'] ? Selected::STAGES[$filters['stage']] : null,
+    ]);
+
+    $stageBadges = ['pending' => 'badge-status-processing', 'draft' => 'badge-status-hold', 'live' => 'badge-status-paid', 'deleted' => 'badge-status-failed'];
+    $stageHints = [
+        'pending' => 'Set a price and publish it to your store',
+        'draft' => 'In your catalog, but not visible to customers',
+        'live' => 'Customers can buy it now',
+        'deleted' => 'Its store product was deleted',
+    ];
+    $sourceStyles = ['printful' => 'background:#EDE9FE;color:#6D28D9', 'cj' => 'background:#DBEAFE;color:#1E40AF', 'aliexpress' => 'background:#FEF3C7;color:#92400E'];
+@endphp
 <x-admin-layout title="Selected Products">
+    <style>
+        .sp-tabs { display: flex; gap: .25rem; overflow-x: auto; border-bottom: 1px solid var(--color-border); }
+        .sp-tab { display: inline-flex; align-items: center; gap: .5rem; padding: .65rem .9rem; white-space: nowrap; font-size: .9rem; font-weight: 600; color: var(--color-text-muted); text-decoration: none; border-bottom: 2px solid transparent; }
+        .sp-tab:hover { color: var(--color-text); }
+        .sp-tab.active { color: var(--color-accent); border-bottom-color: var(--color-accent); }
+        .sp-tab__count { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: var(--color-surface); border: 1px solid var(--color-border); }
+        .sp-filters { display: grid; grid-template-columns: minmax(220px, 1fr) repeat(4, auto); gap: .5rem; }
+        .sp-chip { background: var(--color-surface); }
+        .sp-thumb { width: 56px; height: 56px; flex-shrink: 0; border-radius: 10px; object-fit: cover; background: var(--color-bg); }
+        .sp-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+        .sp-table { --bs-table-bg: transparent; }
+        .sp-table td { padding-top: .75rem; padding-bottom: .75rem; }
+        .sp-table th, .sp-table [class*="badge-status-"] { white-space: nowrap; }
+        .sp-action { white-space: nowrap; padding: .3rem .85rem; font-size: .85rem; }
+        @media (max-width: 991.98px) {
+            .sp-filters { grid-template-columns: 1fr 1fr; }
+            .sp-filters > .input-group { grid-column: 1 / -1; }
+        }
+        @media (max-width: 767.98px) {
+            .sp-table thead { display: none; }
+            .sp-table, .sp-table tbody { display: block; }
+            .sp-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .9rem 0; border-bottom: 1px solid var(--color-border); }
+            .sp-table .sp-row td { border: 0; padding: 0; }
+            .sp-row td:first-child, .sp-row td:last-child { flex-basis: 100%; }
+        }
+    </style>
+
     @if (session('status'))
         <div class="alert alert-success">{{ session('status') }}</div>
     @endif
 
-    @php
-        $pendingCount = $candidates->where('status', '!=', 'listed')->count();
-        $publishedCount = $candidates->where('status', 'listed')->count();
-        $totalBaseCost = $candidates->sum('base_cost');
-    @endphp
-
-    <div class="row g-3 mb-4">
-        <div class="col-6 col-lg-3">
-            <div class="stat-card">
-                <div class="stat-card__label">Total Selected</div>
-                <div class="stat-card__value">{{ $candidates->count() }}</div>
-                <div class="small text-muted-slate mt-1">From Printful, CJD &amp; AliExpress</div>
-            </div>
-        </div>
-        <div class="col-6 col-lg-3">
-            <div class="stat-card">
-                <div class="stat-card__label">Pending Customization</div>
-                <div class="stat-card__value">{{ $pendingCount }}</div>
-                <div class="small text-muted-slate mt-1">Still need pricing &amp; listing details</div>
-            </div>
-        </div>
-        <div class="col-6 col-lg-3">
-            <div class="stat-card">
-                <div class="stat-card__label">Published</div>
-                <div class="stat-card__value">{{ $publishedCount }}</div>
-                <div class="small text-muted-slate mt-1">Live in your catalog</div>
-            </div>
-        </div>
-        <div class="col-6 col-lg-3">
-            <div class="stat-card">
-                <div class="stat-card__label">Total Base Cost</div>
-                <div class="stat-card__value">${{ number_format($totalBaseCost, 2) }}</div>
-                <div class="small text-muted-slate mt-1">Combined vendor cost</div>
-            </div>
-        </div>
-    </div>
-
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <div class="small text-muted-slate">Products added from Printful/CJD research. Customize pricing &amp; listing details, then publish to your live catalog.</div>
+        <div class="small text-muted-slate">Products you picked from suppliers. Set a price and publish them to your store.</div>
         <div class="d-flex gap-2">
             <a href="{{ route('admin.products-research-printful') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-plus-lg"></i> Browse Printful</a>
             <a href="{{ route('admin.products-research-cjd') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-plus-lg"></i> Browse CJD</a>
         </div>
     </div>
 
-    @if ($candidates->isNotEmpty())
-        <div class="d-flex justify-content-end align-items-center mb-2 gap-2">
-            <label for="statusFilter" class="small text-muted-slate mb-0">Filter:</label>
-            <select id="statusFilter" class="form-select form-select-sm" style="width:auto" onchange="window.filterSelectedProducts(this.value)">
-                <option value="all">All statuses</option>
-                <option value="pending">Pending Customization</option>
-                <option value="listed">Published</option>
+    @if ($total > 0)
+        <nav class="sp-tabs mb-3" aria-label="Filter by status">
+            <a href="{{ $urlWith(['stage' => null]) }}" class="sp-tab {{ $filters['stage'] ? '' : 'active' }}">All <span class="sp-tab__count">{{ number_format(array_sum($stageCounts)) }}</span></a>
+            @foreach (Selected::STAGES as $key => $label)
+                @if ($key !== 'deleted' || $stageCounts[$key] > 0 || $filters['stage'] === $key)
+                    <a href="{{ $urlWith(['stage' => $key]) }}" class="sp-tab {{ $filters['stage'] === $key ? 'active' : '' }}" title="{{ $stageHints[$key] }}">{{ $label }} <span class="sp-tab__count">{{ number_format($stageCounts[$key]) }}</span></a>
+                @endif
+            @endforeach
+        </nav>
+
+        <form method="GET" action="{{ route('admin.products-selected') }}" class="sp-filters mb-3">
+            @if ($filters['stage'])
+                <input type="hidden" name="stage" value="{{ $filters['stage'] }}">
+            @endif
+            @if ($perPage !== 25)
+                <input type="hidden" name="per_page" value="{{ $perPage }}">
+            @endif
+            <div class="input-group input-group-sm">
+                <input type="search" name="q" value="{{ $filters['q'] }}" class="form-control" placeholder="Search by name, category or supplier ID…" aria-label="Search selected products">
+                <button class="btn btn-outline-secondary" type="submit" aria-label="Search"><i class="bi bi-search"></i></button>
+            </div>
+            <select name="source" class="form-select form-select-sm" aria-label="Source" onchange="this.form.submit()">
+                <option value="">All sources</option>
+                @foreach (Selected::SOURCES as $key => $label)
+                    <option value="{{ $key }}" @selected($filters['source'] === $key)>{{ $label }}</option>
+                @endforeach
             </select>
-        </div>
+            <select name="cost" class="form-select form-select-sm" aria-label="Cost" onchange="this.form.submit()">
+                <option value="">Any cost</option>
+                @foreach (Selected::COSTS as $key => [$label])
+                    <option value="{{ $key }}" @selected($filters['cost'] === $key)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <select name="added" class="form-select form-select-sm" aria-label="Date added" onchange="this.form.submit()">
+                <option value="">Added any time</option>
+                @foreach (Selected::ADDED as $key => $label)
+                    <option value="{{ $key }}" @selected($filters['added'] === (string) $key)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <select name="sort" class="form-select form-select-sm" aria-label="Sort by" onchange="this.form.submit()">
+                @foreach (Selected::SORTS as $key => [$label])
+                    <option value="{{ $key }}" @selected($sort === $key)>{{ $label }}</option>
+                @endforeach
+            </select>
+        </form>
+
+        @if ($chips)
+            <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+                @foreach ($chips as $key => $label)
+                    <a href="{{ $urlWith([$key => null]) }}" class="filter-chip sp-chip" aria-label="Remove filter {{ $label }}">{{ $label }} <i class="bi bi-x-lg" aria-hidden="true"></i></a>
+                @endforeach
+                <a href="{{ route('admin.products-selected') }}" class="small ms-1">Clear all</a>
+            </div>
+        @endif
     @endif
 
     <div class="table-admin p-3">
-        <table class="table table-admin align-middle mb-0" id="selectedProductsTable">
+        <table class="table table-admin sp-table align-middle mb-0">
             <thead>
-                <tr><th>Product</th><th>Source</th><th>Base Cost</th><th>Date Added</th><th>Status</th><th class="text-end">Actions</th></tr>
+                <tr><th>Product</th><th>Source</th><th>Cost</th><th>Store price</th><th>Added</th><th>Status</th><th class="text-end">Actions</th></tr>
             </thead>
             <tbody>
                 @forelse ($candidates as $candidate)
-                    <tr data-status="{{ $candidate->status === 'listed' ? 'listed' : 'pending' }}">
-                        <td class="d-flex align-items-center gap-2">
-                            <div class="cart-item__image" style="width:44px;height:44px;flex-shrink:0">
-                                <img src="{{ $candidate->preview_image_url ?? 'https://placehold.co/100x100/F8FAFC/64748B?text=No+Image' }}" style="width:100%;height:100%;object-fit:cover;border-radius:8px">
+                    @php
+                        $listing = $candidate->listing();
+                        $stage = $candidate->stage();
+                        $removeWarning = "Remove \"{$candidate->title}\" from your selected products? This cannot be undone."
+                            .($listing ? "\n\nIts store product stays, but loses its link to the supplier." : '');
+                    @endphp
+                    <tr class="sp-row">
+                        <td>
+                            <div class="d-flex align-items-center gap-3">
+                                <img class="sp-thumb" src="{{ $candidate->preview_image_url ?: 'https://placehold.co/100x100/F8FAFC/64748B?text=No+Image' }}" alt="" loading="lazy">
+                                <div style="min-width:0">
+                                    <span class="sp-title" title="{{ $candidate->title }}">{{ $candidate->title }}</span>
+                                    <div class="small text-muted-slate">
+                                        {{ $candidate->category_hint ?: 'Uncategorized' }}
+                                        @if ($candidate->variant_count)
+                                            &middot; {{ $candidate->variant_count }} {{ Str::plural('variant', $candidate->variant_count) }}
+                                        @endif
+                                    </div>
+                                </div>
                             </div>
-                            <span title="{{ $candidate->title }}" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{{ $candidate->title }}</span>
                         </td>
+                        <td><span class="badge rounded-pill" style="{{ $sourceStyles[$candidate->vendor] ?? '' }}">{{ Selected::SOURCES[$candidate->vendor] ?? $candidate->vendor }}</span></td>
                         <td>
-                            @if ($candidate->vendor === 'printful')
-                                <span class="badge rounded-pill" style="background:#EDE9FE;color:#6D28D9">Printful</span>
-                            @elseif ($candidate->vendor === 'cj')
-                                <span class="badge rounded-pill" style="background:#DBEAFE;color:#1E40AF">CJDropshipping</span>
+                            @if ($candidate->base_cost > 0)
+                                <span class="d-md-none small text-muted-slate">Cost</span> ${{ number_format($candidate->base_cost, 2) }}
                             @else
-                                <span class="badge rounded-pill" style="background:#FEF3C7;color:#92400E">AliExpress</span>
+                                <span class="text-danger small text-nowrap" title="The supplier cost isn't known yet"><i class="bi bi-exclamation-circle"></i> No cost</span>
                             @endif
                         </td>
-                        <td>${{ number_format($candidate->base_cost, 2) }}</td>
-                        <td class="small text-muted-slate">{{ $candidate->selected_at?->format('M j, Y') }}</td>
-                        <td>
-                            @if ($candidate->status === 'listed')
-                                <span class="badge-status-paid">Published</span>
-                            @else
-                                <span class="badge-status-hold">Pending Customization</span>
-                            @endif
-                        </td>
+                        <td><span class="d-md-none small text-muted-slate">Price</span> {{ $listing ? '$'.number_format($listing->price, 2) : '—' }}</td>
+                        <td class="small text-muted-slate text-nowrap">{{ $candidate->selected_at?->format('M j, Y') ?? '—' }}</td>
+                        <td><span class="{{ $stageBadges[$stage] }}" title="{{ $stageHints[$stage] }}">{{ Selected::STAGES[$stage] }}</span></td>
                         <td class="text-end">
-                            <div class="d-inline-flex gap-2">
-                                @if ($candidate->status === 'listed')
-                                    <a href="{{ route('admin.products') }}" class="btn btn-sm btn-outline-secondary">View Listing</a>
+                            <div class="table-actions">
+                                @if ($listing)
+                                    @if ($stage === 'live')
+                                        <a href="{{ route($listing->is_customizable ? 'custom-prints.show' : 'products.show', $listing) }}" target="_blank" rel="noopener" class="btn-icon btn-icon-accent" title="View in store" aria-label="View in store"><i class="bi bi-box-arrow-up-right"></i></a>
+                                    @endif
+                                    <a href="{{ route('admin.products.edit', $listing) }}" class="btn btn-sm btn-outline-secondary sp-action">Edit listing</a>
                                 @else
-                                    <a href="{{ route('admin.products.create', $candidate) }}" class="btn btn-sm btn-accent">Customize &amp; List</a>
+                                    <a href="{{ route('admin.products.create', $candidate) }}" class="btn btn-sm btn-accent sp-action">{{ $stage === 'deleted' ? 'List again' : 'Set up & list' }}</a>
                                 @endif
-                                <form action="{{ route('admin.products-selected.destroy', $candidate) }}" method="POST" onsubmit="return confirm('Remove &quot;{{ addslashes($candidate->title) }}&quot; from your selected products? This cannot be undone.');">
+                                <form action="{{ route('admin.products-selected.destroy', $candidate) }}" method="POST" data-confirm="{{ $removeWarning }}" onsubmit="return confirm(this.dataset.confirm)">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove from selection">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
+                                    <button type="submit" class="btn-icon btn-icon-danger" title="Remove from selection" aria-label="Remove from selection"><i class="bi bi-trash3"></i></button>
                                 </form>
                             </div>
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="text-center text-muted-slate py-5">
-                        <i class="bi bi-inbox" style="font-size:2rem"></i>
-                        <div class="mt-2">No products selected yet.</div>
-                        <div class="small">Browse Printful or CJD above to add products for review.</div>
+                    <tr><td colspan="7" class="text-center text-muted-slate py-5">
+                        @if ($total > 0)
+                            <i class="bi bi-search" style="font-size:2rem"></i>
+                            <div class="mt-2">No products match these filters.</div>
+                            <a href="{{ route('admin.products-selected') }}" class="btn btn-sm btn-outline-secondary mt-2">Clear filters</a>
+                        @else
+                            <i class="bi bi-inbox" style="font-size:2rem"></i>
+                            <div class="mt-2">No products selected yet.</div>
+                            <div class="small">Browse Printful or CJD above to add products for review.</div>
+                        @endif
                     </td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
 
-    @if ($candidates->isNotEmpty())
-        <script>
-            window.filterSelectedProducts = function (value) {
-                document.querySelectorAll('#selectedProductsTable tbody tr[data-status]').forEach(function (row) {
-                    row.style.display = (value === 'all' || row.dataset.status === value) ? '' : 'none';
-                });
-            };
-        </script>
+    @if ($candidates->total() > 0)
+        <div class="d-flex align-items-center flex-wrap gap-3 mt-3">
+            <div class="d-flex align-items-center gap-2 small text-muted-slate">
+                <label for="selectedPerPage" class="text-nowrap">Per page</label>
+                <select id="selectedPerPage" class="form-select form-select-sm" style="width:auto" onchange="location.href = this.value">
+                    @foreach (Selected::PER_PAGE as $size)
+                        <option value="{{ $urlWith(['per_page' => $size === 25 ? null : $size]) }}" @selected($perPage === $size)>{{ $size }}</option>
+                    @endforeach
+                </select>
+            </div>
+            @if ($candidates->hasPages())
+                <div class="flex-grow-1">{{ $candidates->links() }}</div>
+            @endif
+        </div>
     @endif
 </x-admin-layout>
