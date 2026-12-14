@@ -11,6 +11,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Wraps the AliExpress Open Platform Dropshipping API
@@ -195,7 +196,7 @@ class AliExpressService
      * price to its cheapest synced variant's price. Shipping is not part of
      * it: checkout charges AliExpress's live freight quote separately.
      *
-     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, price_changes: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>}
+     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, price_changes: array<int, string>, shipping: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>}
      */
     public function syncProductVariants(Product $product): array
     {
@@ -213,6 +214,7 @@ class AliExpressService
             'unmatched' => [],
             'cost_changes' => [],
             'price_changes' => [],
+            'shipping' => [],
             'out_of_stock' => [],
             'available' => $skus->map(fn ($sku) => $this->optionLabel($sku, $distinguishing))->filter()->unique()->values()->all(),
         ];
@@ -250,6 +252,11 @@ class AliExpressService
 
             $variant->update($updates);
             $summary['matched']++;
+
+            $freight = $this->freightLookup($productId, $sku['sku_id'], 1);
+            $summary['shipping'][] = $freight['option']
+                ? "{$variant->option_label}: \$".number_format($freight['option']['fee'], 2)." via {$freight['option']['code']}".($freight['option']['max_days'] ? " (up to {$freight['option']['max_days']} days)" : '')
+                : "{$variant->option_label}: no quote — {$freight['error']}";
         }
 
         $cheapestPrice = $product->variants->filter(fn ($variant) => filled($variant->vendor_sku) && $variant->price !== null)->min('price');
@@ -450,7 +457,13 @@ class AliExpressService
      */
     public function quoteFreight(array $items, string $destinationCountryCode = 'US'): ?float
     {
-        if ($items === [] || ! $this->configured()) {
+        if ($items === []) {
+            return null;
+        }
+
+        if (! $this->configured()) {
+            Log::warning('AliExpress freight quote skipped: AliExpress is not connected (or the connection expired).');
+
             return null;
         }
 
@@ -458,6 +471,8 @@ class AliExpressService
 
         foreach ($items as $item) {
             if (blank($item['product_id'] ?? null) || blank($item['vendor_sku'] ?? null)) {
+                Log::warning('AliExpress freight quote skipped: a cart item has no AliExpress item ID or synced SKU.', ['product_id' => $item['product_id'] ?? null]);
+
                 return null;
             }
 
@@ -484,13 +499,25 @@ class AliExpressService
      */
     private function deliveryOption(string $productId, string $skuId, int $quantity, string $countryCode): ?array
     {
+        return $this->freightLookup($productId, $skuId, $quantity, $countryCode)['option'];
+    }
+
+    /**
+     * The chosen delivery option, or why there is none (AliExpress's own
+     * message), so a failed quote can be explained instead of silently
+     * falling back to the flat rate.
+     *
+     * @return array{option: array{code: string, fee: float, company: ?string, max_days: ?int}|null, error: ?string}
+     */
+    public function freightLookup(string $productId, string $skuId, int $quantity, string $countryCode = 'US'): array
+    {
         $preferredCode = $this->logisticsServiceName();
         $cacheKey = 'aliexpress_freight:'.md5(json_encode([$productId, $skuId, $quantity, $countryCode, $preferredCode]));
 
         $cached = Cache::get($cacheKey);
 
-        if (is_array($cached)) {
-            return $cached['option'];
+        if (is_array($cached) && array_key_exists('error', $cached)) {
+            return $cached;
         }
 
         try {
@@ -505,12 +532,17 @@ class AliExpressService
                     'currency' => 'USD',
                 ]),
             ]);
-        } catch (\Throwable) {
-            return null;
+        } catch (\Throwable $e) {
+            Log::warning('AliExpress freight quote failed', ['product_id' => $productId, 'sku_id' => $skuId, 'message' => $e->getMessage()]);
+
+            // Not cached: a connection or auth problem should clear as soon
+            // as it's fixed.
+            return ['option' => null, 'error' => $e->getMessage()];
         }
 
         $outcome = $result['result'] ?? [];
-        $options = filter_var($outcome['success'] ?? false, FILTER_VALIDATE_BOOLEAN)
+        $succeeded = filter_var($outcome['success'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $options = $succeeded
             ? collect($this->listOf($outcome['delivery_options'] ?? null))
                 ->filter(fn ($option) => is_array($option) && filled($option['code'] ?? null))
                 ->map(fn ($option) => [
@@ -526,11 +558,24 @@ class AliExpressService
             ? $options->firstWhere('code', $preferredCode)
             : $options->sortBy([['fee', 'asc'], [fn ($a, $b) => ($a['max_days'] ?? PHP_INT_MAX) <=> ($b['max_days'] ?? PHP_INT_MAX)]])->first();
 
+        $error = match (true) {
+            $chosen !== null => null,
+            ! $succeeded => 'AliExpress: '.($outcome['msg'] ?? 'no delivery options').(isset($outcome['code']) ? " (code {$outcome['code']})" : ''),
+            filled($preferredCode) && $options->isNotEmpty() => "Shipping method {$preferredCode} isn't offered for this item (offered: ".$options->pluck('code')->implode(', ').')',
+            default => 'AliExpress returned no usable delivery options',
+        };
+
+        if ($error !== null) {
+            Log::warning('AliExpress freight quote unavailable', ['product_id' => $productId, 'sku_id' => $skuId, 'message' => $error]);
+        }
+
+        $lookup = ['option' => $chosen, 'error' => $error];
+
         // A failed lookup is remembered briefly too, so an undeliverable
         // item doesn't cost an API call on every checkout page load.
-        Cache::put($cacheKey, ['option' => $chosen], $chosen ? now()->addHours(6) : now()->addMinutes(10));
+        Cache::put($cacheKey, $lookup, $chosen ? now()->addHours(6) : now()->addMinutes(10));
 
-        return $chosen;
+        return $lookup;
     }
 
     /**

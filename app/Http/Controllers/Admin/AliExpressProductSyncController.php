@@ -37,6 +37,10 @@ class AliExpressProductSyncController extends Controller
             $message .= ' Price set to cost + '.PricingSettingsController::profitMarginPercent().'% margin — '.implode('; ', $summary['price_changes']).'.';
         }
 
+        if ($summary['shipping'] !== []) {
+            $message .= ' US shipping for 1 unit (charged at checkout) — '.implode('; ', $summary['shipping']).'.';
+        }
+
         if ($summary['out_of_stock'] !== []) {
             $message .= ' Out of stock: '.implode(', ', $summary['out_of_stock']).'.';
         }

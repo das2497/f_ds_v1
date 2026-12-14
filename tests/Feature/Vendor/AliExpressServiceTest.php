@@ -291,6 +291,40 @@ class AliExpressServiceTest extends TestCase
         $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-Medium', 'vendor_sku' => '4']);
     }
 
+    public function test_syncing_reports_each_variants_us_shipping_quote_or_why_there_is_none(): void
+    {
+        $this->connect();
+        Http::fake(function (Request $request) {
+            return match ($request['method'] ?? null) {
+                'aliexpress.ds.product.get' => Http::response($this->productResponse()),
+                'aliexpress.ds.freight.query' => json_decode($request['queryDeliveryReq'], true)['selectedSkuId'] === '111'
+                    ? Http::response(['aliexpress_ds_freight_query_response' => ['result' => [
+                        'success' => true, 'code' => 200,
+                        'delivery_options' => ['delivery_option_d_t_o' => [
+                            ['code' => 'CAINIAO_STANDARD', 'shipping_fee_cent' => '4.20', 'free_shipping' => false, 'max_delivery_days' => 20],
+                        ]],
+                    ]]])
+                    : Http::response(['aliexpress_ds_freight_query_response' => ['result' => [
+                        'success' => false, 'code' => 505, 'msg' => 'DELIVERY_NOT_AVAILABLE_TO_YOUR_ADDRESS',
+                    ]]]),
+                default => Http::response(['error_response' => ['code' => 'NotFaked']]),
+            };
+        });
+
+        $product = $this->aliExpressProduct(vendorSku: null);
+        ProductVariant::create([
+            'product_id' => $product->id, 'sku' => 'ALI-2', 'option_label' => 'Blue / Large', 'color' => 'Blue', 'size' => 'Large',
+            'cost_price' => 7, 'price' => 20, 'stock_status' => 'in_stock', 'is_active' => true,
+        ]);
+
+        $summary = app(AliExpressService::class)->syncProductVariants($product->fresh(['variants', 'vendorProductCandidate']));
+
+        $this->assertSame([
+            'Red / Large: $4.20 via CAINIAO_STANDARD (up to 20 days)',
+            'Blue / Large: no quote — AliExpress: DELIVERY_NOT_AVAILABLE_TO_YOUR_ADDRESS (code 505)',
+        ], $summary['shipping']);
+    }
+
     public function test_tracking_is_read_from_the_aliexpress_order(): void
     {
         $this->connect();
