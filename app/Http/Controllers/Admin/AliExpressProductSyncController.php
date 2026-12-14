@@ -42,7 +42,11 @@ class AliExpressProductSyncController extends Controller
         $redirect = back()->with('status', $message);
 
         if ($summary['unmatched'] !== []) {
-            $redirect->withErrors(['aliexpress' => 'No matching AliExpress SKU for: '.implode(', ', $summary['unmatched']).'. These can\'t be ordered automatically — fix their color/size to match AliExpress\'s option names, or remove them.']);
+            $available = $summary['available'] !== []
+                ? ' AliExpress options: '.implode(', ', array_slice($summary['available'], 0, 30)).(count($summary['available']) > 30 ? ', …' : '').'.'
+                : '';
+
+            $redirect->withErrors(['aliexpress' => 'No matching AliExpress SKU for: '.implode(', ', $summary['unmatched']).'. These can\'t be ordered automatically — rename their color/size to one of AliExpress\'s options, or remove them.'.$available]);
         }
 
         return $redirect;

@@ -139,6 +139,14 @@ class AliExpressService
                         ->map(fn ($value) => (string) $value)
                         ->values()
                         ->all(),
+                    'properties' => $properties
+                        ->map(fn ($property) => [
+                            'name' => (string) ($property['sku_property_name'] ?? $property['sku_property_id'] ?? ''),
+                            'value' => (string) ($property['sku_property_value'] ?? ''),
+                            'label' => (string) (($property['property_value_definition_name'] ?? null) ?: ($property['sku_property_value'] ?? '')),
+                        ])
+                        ->values()
+                        ->all(),
                     'image' => $properties->pluck('sku_image')->first(fn ($image) => filled($image)),
                 ];
             })
@@ -178,11 +186,11 @@ class AliExpressService
     /**
      * Links each of the product's variants to its AliExpress SKU (stored as
      * vendor_sku = sku_id) and refreshes cost and stock from the API. A
-     * variant is matched when every option value of exactly one AliExpress
-     * SKU appears in its color, size or option label. Retail prices are
+     * variant is matched when its color, size or option label names every
+     * distinguishing option of one AliExpress SKU (see matchSku()). Retail prices are
      * never changed — only cost, so the admin decides on any repricing.
      *
-     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, out_of_stock: array<int, string>}
+     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>}
      */
     public function syncProductVariants(Product $product): array
     {
@@ -193,7 +201,14 @@ class AliExpressService
         }
 
         $skus = collect($this->getProduct($productId)['skus']);
-        $summary = ['matched' => 0, 'unmatched' => [], 'cost_changes' => [], 'out_of_stock' => []];
+        $distinguishing = $this->distinguishingOptionNames($skus->all());
+        $summary = [
+            'matched' => 0,
+            'unmatched' => [],
+            'cost_changes' => [],
+            'out_of_stock' => [],
+            'available' => $skus->map(fn ($sku) => $this->optionLabel($sku, $distinguishing))->filter()->unique()->values()->all(),
+        ];
 
         foreach ($product->variants as $variant) {
             $sku = $this->matchSku($variant->vendor_sku, [$variant->color, $variant->size, $variant->option_label], $skus->all(), $product->variants->count());
@@ -229,9 +244,20 @@ class AliExpressService
     }
 
     /**
+     * Only options that actually tell this product's SKUs apart are
+     * matched on: one every SKU shares (a single "Color: Black") never
+     * appears in our variant names, and "Ships From" is a warehouse
+     * choice rather than a product option — SKUs that differ only by it
+     * resolve to the cheapest one in stock.
+     *
+     * Each option matches on its standard value ("Small") or the seller's
+     * custom name ("Small 50-80L"), exactly or with S/M/L style
+     * abbreviations; failing that, on our value appearing as a whole word
+     * of the custom name.
+     *
      * @param  array<int, ?string>  $localValues
-     * @param  array<int, array{sku_id: string, sku_attr: string, price: ?float, stock: int, values: array<int, string>, image: ?string}>  $skus
-     * @return array{sku_id: string, sku_attr: string, price: ?float, stock: int, values: array<int, string>, image: ?string}|null
+     * @param  array<int, array<string, mixed>>  $skus
+     * @return array<string, mixed>|null
      */
     private function matchSku(?string $currentSkuId, array $localValues, array $skus, int $localVariantCount): ?array
     {
@@ -243,38 +269,153 @@ class AliExpressService
             }
         }
 
-        if (count($skus) === 1 && $localVariantCount === 1) {
-            return $skus[0];
+        if ($skus === []) {
+            return null;
+        }
+
+        $distinguishing = $this->distinguishingOptionNames($skus);
+
+        if ($distinguishing === [] && $localVariantCount === 1) {
+            return $this->bestOffer($skus);
         }
 
         $tokens = collect($localValues)
             ->filter(fn ($value) => filled($value))
             ->flatMap(fn ($value) => [(string) $value, ...preg_split('~\s*(?:\s/\s|,|\(|\))\s*~', (string) $value)])
-            ->map(fn ($value) => $this->normalizeOption($value))
+            ->flatMap(fn ($value) => [$this->normalizeOption($value), $this->normalizeOption($value, foldSizes: false)])
             ->filter()
             ->unique()
+            ->values()
             ->all();
 
-        $candidates = array_values(array_filter($skus, function ($sku) use ($tokens) {
-            $values = array_map(fn ($value) => $this->normalizeOption($value), $sku['values']);
+        foreach ([false, true] as $loose) {
+            $candidates = array_values(array_filter($skus, function ($sku) use ($distinguishing, $tokens, $loose) {
+                $options = array_filter($sku['properties'], fn ($property) => in_array($property['name'], $distinguishing, true));
 
-            return $values !== [] && array_diff($values, $tokens) === [];
-        }));
+                if ($options === []) {
+                    return false;
+                }
 
-        if (count($candidates) <= 1) {
-            return $candidates[0] ?? null;
+                foreach ($options as $option) {
+                    if (! $this->optionMatches($option, $tokens, $loose)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }));
+
+            $groups = collect($candidates)->groupBy(fn ($sku) => $this->optionKey($sku, $distinguishing));
+
+            if ($groups->count() === 1) {
+                return $this->bestOffer($groups->first()->all());
+            }
+
+            if ($groups->count() > 1) {
+                return null;
+            }
         }
 
-        // Several SKUs fit (e.g. one has a subset of another's values) —
-        // the one using the most of this variant's options wins, if unique.
-        usort($candidates, fn ($a, $b) => count($b['values']) <=> count($a['values']));
-
-        return count($candidates[0]['values']) > count($candidates[1]['values']) ? $candidates[0] : null;
+        return null;
     }
 
-    private function normalizeOption(?string $value): string
+    /**
+     * @param  array<int, array<string, mixed>>  $skus
+     * @return array<int, string>
+     */
+    private function distinguishingOptionNames(array $skus): array
     {
-        return trim(preg_replace('/\s+/', ' ', mb_strtolower((string) $value)));
+        return collect($skus)
+            ->flatMap(fn ($sku) => $sku['properties'])
+            ->groupBy('name')
+            ->filter(fn ($properties, $name) => ! preg_match('/ship(s|ping)?\s*from/i', (string) $name)
+                && $properties->map(fn ($property) => $this->normalizeOption($property['label']))->unique()->count() > 1)
+            ->keys()
+            ->map(fn ($name) => (string) $name)
+            ->all();
+    }
+
+    /**
+     * @param  array<int, string>  $distinguishing
+     */
+    private function optionKey(array $sku, array $distinguishing): string
+    {
+        return collect($sku['properties'])
+            ->filter(fn ($property) => in_array($property['name'], $distinguishing, true))
+            ->map(fn ($property) => $property['name'].'='.$this->normalizeOption($property['label']))
+            ->sort()
+            ->implode('|');
+    }
+
+    /**
+     * A human label for an AliExpress SKU's distinguishing options, e.g.
+     * "Black / 20 inch".
+     *
+     * @param  array<int, string>  $distinguishing
+     */
+    private function optionLabel(array $sku, array $distinguishing): string
+    {
+        return collect($sku['properties'])
+            ->filter(fn ($property) => in_array($property['name'], $distinguishing, true))
+            ->pluck('label')
+            ->implode(' / ');
+    }
+
+    /**
+     * @param  array{name: string, value: string, label: string}  $option
+     * @param  array<int, string>  $tokens
+     */
+    private function optionMatches(array $option, array $tokens, bool $loose): bool
+    {
+        $names = array_values(array_unique(array_filter([
+            $this->normalizeOption($option['value']),
+            $this->normalizeOption($option['label']),
+        ])));
+
+        foreach ($names as $name) {
+            if (in_array($name, $tokens, true)) {
+                return true;
+            }
+
+            if ($loose) {
+                foreach ($tokens as $token) {
+                    if (mb_strlen($token) >= 2 && preg_match('/(?<![\p{L}\p{N}])'.preg_quote($token, '/').'(?![\p{L}\p{N}])/u', $name)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $skus
+     * @return array<string, mixed>
+     */
+    private function bestOffer(array $skus): array
+    {
+        usort($skus, fn ($a, $b) => [$b['stock'] > 0, $a['price'] ?? PHP_FLOAT_MAX] <=> [$a['stock'] > 0, $b['price'] ?? PHP_FLOAT_MAX]);
+
+        return $skus[0];
+    }
+
+    /**
+     * Lowercased, whitespace-collapsed, with clothing-size words folded to
+     * their abbreviation so "Small" and "S" compare equal.
+     */
+    private function normalizeOption(?string $value, bool $foldSizes = true): string
+    {
+        $normalized = trim(preg_replace('/\s+/', ' ', mb_strtolower((string) $value)));
+
+        if (! $foldSizes) {
+            return $normalized;
+        }
+
+        return [
+            'extra small' => 'xs', 'x-small' => 'xs', 'small' => 's', 'medium' => 'm', 'large' => 'l',
+            'extra large' => 'xl', 'x-large' => 'xl', 'xx-large' => 'xxl', '2xl' => 'xxl', '3xl' => 'xxxl', 'xxx-large' => 'xxxl',
+        ][$normalized] ?? $normalized;
     }
 
     /**

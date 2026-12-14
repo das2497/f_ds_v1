@@ -244,6 +244,48 @@ class AliExpressServiceTest extends TestCase
         $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-2', 'vendor_sku' => '222', 'stock_status' => 'out_of_stock']);
     }
 
+    public function test_size_only_variants_match_skus_that_also_carry_a_shared_color_and_ships_from_option(): void
+    {
+        $this->connect();
+
+        $sku = fn (string $id, string $size, string $shipsFrom, string $price, int $stock) => [
+            'sku_id' => $id, 'sku_attr' => "attr-{$id}", 'offer_sale_price' => $price, 'sku_available_stock' => $stock,
+            'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [
+                ['sku_property_name' => 'Color', 'sku_property_value' => 'black'],
+                ['sku_property_name' => 'Size', 'sku_property_value' => $size, 'property_value_definition_name' => "{$size} 50-80L"],
+                ['sku_property_name' => 'Ships From', 'sku_property_value' => $shipsFrom],
+            ]],
+        ];
+
+        $this->fakeApi(['aliexpress.ds.product.get' => ['aliexpress_ds_product_get_response' => ['result' => [
+            'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [
+                $sku('1', 'S', 'China', '20.00', 10),
+                $sku('2', 'S', 'United States', '25.00', 10),
+                $sku('3', 'M', 'China', '22.00', 0),
+                $sku('4', 'M', 'United States', '27.00', 5),
+            ]],
+        ]]]]);
+
+        $product = $this->aliExpressProduct(vendorSku: null);
+        $product->variants()->delete();
+
+        foreach (['Small', 'Medium', 'Large'] as $size) {
+            ProductVariant::create([
+                'product_id' => $product->id, 'sku' => "ALI-{$size}", 'option_label' => $size, 'size' => $size,
+                'cost_price' => 20, 'price' => 40, 'stock_status' => 'in_stock', 'is_active' => true,
+            ]);
+        }
+
+        $summary = app(AliExpressService::class)->syncProductVariants($product->fresh(['variants', 'vendorProductCandidate']));
+
+        $this->assertSame(2, $summary['matched']);
+        $this->assertSame(['Large'], $summary['unmatched']);
+        $this->assertSame(['S 50-80L', 'M 50-80L'], $summary['available']);
+        // Same size from two warehouses: the cheapest one in stock wins.
+        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-Small', 'vendor_sku' => '1']);
+        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-Medium', 'vendor_sku' => '4']);
+    }
+
     public function test_tracking_is_read_from_the_aliexpress_order(): void
     {
         $this->connect();
