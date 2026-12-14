@@ -419,6 +419,134 @@ class AliExpressService
     }
 
     /**
+     * Live shipping cost for a set of AliExpress cart lines, via
+     * aliexpress.ds.freight.query — one quote per line, summed. AliExpress
+     * bills shipping per seller order, so lines from the same seller can
+     * end up a little cheaper than quoted, never dearer.
+     *
+     * Null when any line can't be quoted (not connected, unsynced SKU,
+     * not deliverable, API failure), so checkout falls back to its flat
+     * rate rather than blocking the sale.
+     *
+     * @param  array<int, array{product_id: ?string, vendor_sku: ?string, quantity: int}>  $items
+     */
+    public function quoteFreight(array $items, string $destinationCountryCode = 'US'): ?float
+    {
+        if ($items === [] || ! $this->configured()) {
+            return null;
+        }
+
+        $total = 0.0;
+
+        foreach ($items as $item) {
+            if (blank($item['product_id'] ?? null) || blank($item['vendor_sku'] ?? null)) {
+                return null;
+            }
+
+            $option = $this->deliveryOption((string) $item['product_id'], (string) $item['vendor_sku'], (int) $item['quantity'], $destinationCountryCode);
+
+            if ($option === null) {
+                return null;
+            }
+
+            $total += $option['fee'];
+        }
+
+        return round($total, 2);
+    }
+
+    /**
+     * The delivery option used for one SKU and quantity: the shipping method
+     * set on the gateway settings page when there is one, otherwise the
+     * cheapest offered (the fastest of equally cheap ones). Cached for a
+     * few hours so checkout and the later order placement agree, and so
+     * repeated checkout page loads don't each call AliExpress.
+     *
+     * @return array{code: string, fee: float, company: ?string, max_days: ?int}|null
+     */
+    private function deliveryOption(string $productId, string $skuId, int $quantity, string $countryCode): ?array
+    {
+        $preferredCode = $this->logisticsServiceName();
+        $cacheKey = 'aliexpress_freight:'.md5(json_encode([$productId, $skuId, $quantity, $countryCode, $preferredCode]));
+
+        $cached = Cache::get($cacheKey);
+
+        if (is_array($cached)) {
+            return $cached['option'];
+        }
+
+        try {
+            $result = $this->call('aliexpress.ds.freight.query', [
+                'queryDeliveryReq' => json_encode([
+                    'quantity' => $quantity,
+                    'shipToCountry' => $countryCode,
+                    'productId' => $productId,
+                    'selectedSkuId' => $skuId,
+                    'language' => 'en_US',
+                    'locale' => 'en_US',
+                    'currency' => 'USD',
+                ]),
+            ]);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $outcome = $result['result'] ?? [];
+        $options = filter_var($outcome['success'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            ? collect($this->listOf($outcome['delivery_options'] ?? null))
+                ->filter(fn ($option) => is_array($option) && filled($option['code'] ?? null))
+                ->map(fn ($option) => [
+                    'code' => (string) $option['code'],
+                    'fee' => $this->shippingFee($option),
+                    'company' => $option['company'] ?? null,
+                    'max_days' => isset($option['max_delivery_days']) ? (int) $option['max_delivery_days'] : null,
+                ])
+                ->filter(fn ($option) => $option['fee'] !== null)
+            : collect();
+
+        $chosen = filled($preferredCode)
+            ? $options->firstWhere('code', $preferredCode)
+            : $options->sortBy([['fee', 'asc'], [fn ($a, $b) => ($a['max_days'] ?? PHP_INT_MAX) <=> ($b['max_days'] ?? PHP_INT_MAX)]])->first();
+
+        // A failed lookup is remembered briefly too, so an undeliverable
+        // item doesn't cost an API call on every checkout page load.
+        Cache::put($cacheKey, ['option' => $chosen], $chosen ? now()->addHours(6) : now()->addMinutes(10));
+
+        return $chosen;
+    }
+
+    /**
+     * AliExpress's documented free-shipping rule; a threshold-based free
+     * shipping offer is treated as paid, since whether it applies depends
+     * on AliExpress's own order total. Despite its name, shipping_fee_cent
+     * is in currency units ("172.71" = $172.71).
+     *
+     * @param  array<string, mixed>  $option
+     */
+    private function shippingFee(array $option): ?float
+    {
+        if (filter_var($option['free_shipping'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            return 0.0;
+        }
+
+        if (filter_var($option['mayHavePFS'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            && is_numeric($option['free_shipping_threshold'] ?? null)
+            && (float) $option['free_shipping_threshold'] == 0.0) {
+            return 0.0;
+        }
+
+        if (is_numeric($option['shipping_fee_cent'] ?? null)) {
+            return round((float) $option['shipping_fee_cent'], 2);
+        }
+
+        if (preg_match('/(\d+(?:\.\d+)?)/', str_replace(',', '', (string) ($option['shipping_fee_format'] ?? '')), $matches)) {
+            return round((float) $matches[1], 2);
+        }
+
+        return null;
+    }
+
+    /**
      * There's no lookup of a DS order by our own reference — instead every
      * order carries it as `out_order_id`, which AliExpress uses to refuse a
      * duplicate placement (REPEATED_ORDER_ERROR) for 24 hours.
@@ -476,7 +604,10 @@ class AliExpressService
                 'product_id' => (int) $productId,
                 'product_count' => $item['quantity'],
                 'sku_attr' => $sku['sku_attr'],
-                'logistics_service_name' => $this->logisticsServiceName(),
+                // The same delivery option checkout quoted the customer for
+                // (cached), so what AliExpress bills matches what we charged.
+                'logistics_service_name' => $this->logisticsServiceName()
+                    ?? $this->deliveryOption($productId, (string) $item['vendor_sku'], $item['quantity'], $shippingAddress['country_code'])['code'] ?? null,
             ], fn ($value) => $value !== null);
         }
 

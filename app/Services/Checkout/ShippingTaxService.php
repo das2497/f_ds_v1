@@ -5,6 +5,7 @@ namespace App\Services\Checkout;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\TaxRate;
+use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\CJService;
 use App\Services\Vendor\PrintfulService;
 use Illuminate\Support\Collection;
@@ -16,12 +17,12 @@ use Illuminate\Support\Collection;
  *  - CJ (and any other) line items: tax_rates table, looked up by the
  *    customer's shipping state.
  *
- * Shipping: CJ line items are charged CJ's live freight quote for the
- * configured logisticName (what CJ actually bills us on fulfillment), so a
- * flat rate can no longer undercharge a heavy CJ item. Any non-CJ items in
- * the same cart add the flat standard rate on top; express adds a fixed
- * surcharge over standard. When no live CJ quote is available the whole
- * cart falls back to the flat rates.
+ * Shipping: CJ and AliExpress line items are each charged their vendor's
+ * live freight quote (what the vendor actually bills us on fulfillment),
+ * so a flat rate can no longer undercharge a heavy item. Any other items
+ * in the same cart add the flat standard rate on top; express adds a
+ * fixed surcharge over standard. When a needed live quote isn't available
+ * the whole cart falls back to the flat rates.
  */
 class ShippingTaxService
 {
@@ -35,6 +36,7 @@ class ShippingTaxService
     public function __construct(
         private readonly PrintfulService $printful,
         private readonly CJService $cj,
+        private readonly AliExpressService $aliExpress,
     ) {}
 
     /**
@@ -42,7 +44,7 @@ class ShippingTaxService
      */
     public function calculate(Cart $cart, string $stateCode, string $shippingMethod, ?string $zip = null): array
     {
-        $items = $cart->items()->with('variant.product')->get();
+        $items = $cart->items()->with('variant.product.vendorProductCandidate')->get();
         $subtotal = round($items->sum(fn ($item) => $item->lineTotal()), 2);
 
         $stateRate = (float) (TaxRate::where('state_code', strtoupper($stateCode))->value('rate') ?? 0);
@@ -96,7 +98,7 @@ class ShippingTaxService
      */
     public function shippingRates(Cart $cart, ?string $zip = null): array
     {
-        return $this->shippingRatesFor($cart->items()->with('variant.product')->get(), $zip);
+        return $this->shippingRatesFor($cart->items()->with('variant.product.vendorProductCandidate')->get(), $zip);
     }
 
     /**
@@ -105,31 +107,62 @@ class ShippingTaxService
      */
     private function shippingRatesFor(Collection $items, ?string $zip): array
     {
-        [$cjItems, $otherItems] = $items->partition(fn ($item) => ($item->variant->product->source_vendor ?? null) === 'cj');
+        $vendorOf = fn ($item) => $item->variant->product->source_vendor ?? null;
+        $cjItems = $items->filter(fn ($item) => $vendorOf($item) === 'cj');
+        $aliExpressItems = $items->filter(fn ($item) => $vendorOf($item) === 'aliexpress');
+        $otherItems = $items->reject(fn ($item) => in_array($vendorOf($item), ['cj', 'aliexpress'], true));
 
-        $cjQuote = null;
+        $liveTotal = 0.0;
+        $sources = [];
 
-        if ($cjItems->isNotEmpty() && $cjItems->every(fn ($item) => filled($item->variant->vendor_sku))) {
-            $cjQuote = $this->cj->quoteFreight(
-                $cjItems->map(fn ($item) => [
-                    'vendor_sku' => (string) $item->variant->vendor_sku,
+        if ($cjItems->isNotEmpty()) {
+            $cjQuote = $cjItems->every(fn ($item) => filled($item->variant->vendor_sku))
+                ? $this->cj->quoteFreight(
+                    $cjItems->map(fn ($item) => [
+                        'vendor_sku' => (string) $item->variant->vendor_sku,
+                        'quantity' => (int) $item->quantity,
+                    ])->values()->all(),
+                    'US',
+                    $zip,
+                )
+                : null;
+
+            if ($cjQuote === null) {
+                return [...self::SHIPPING_RATES, 'source' => 'flat_rate'];
+            }
+
+            $liveTotal += $cjQuote;
+            $sources[] = 'cj_live';
+        }
+
+        if ($aliExpressItems->isNotEmpty()) {
+            $aliExpressQuote = $this->aliExpress->quoteFreight(
+                $aliExpressItems->map(fn ($item) => [
+                    'product_id' => AliExpressService::productIdFor($item->variant->product),
+                    'vendor_sku' => $item->variant->vendor_sku,
                     'quantity' => (int) $item->quantity,
                 ])->values()->all(),
                 'US',
-                $zip,
             );
+
+            if ($aliExpressQuote === null) {
+                return [...self::SHIPPING_RATES, 'source' => 'flat_rate'];
+            }
+
+            $liveTotal += $aliExpressQuote;
+            $sources[] = 'aliexpress_live';
         }
 
-        if ($cjQuote === null) {
+        if ($sources === []) {
             return [...self::SHIPPING_RATES, 'source' => 'flat_rate'];
         }
 
-        $standard = round($cjQuote + ($otherItems->isNotEmpty() ? self::SHIPPING_RATES['standard'] : 0), 2);
+        $standard = round($liveTotal + ($otherItems->isNotEmpty() ? self::SHIPPING_RATES['standard'] : 0), 2);
 
         return [
             'standard' => $standard,
             'express' => round($standard + self::EXPRESS_SURCHARGE, 2),
-            'source' => 'cj_live',
+            'source' => implode('+', $sources),
         ];
     }
 }
