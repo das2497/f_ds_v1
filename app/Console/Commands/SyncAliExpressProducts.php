@@ -12,11 +12,11 @@ use Illuminate\Support\Facades\Log;
 /**
  * Daily refresh of every AliExpress product's cost and stock (and its
  * SKU links) from the API, so a variant that sold out on AliExpress stops
- * being sold here before a customer pays for it. Retail prices are left
- * alone; cost changes are logged for the admin to act on.
+ * being sold here before a customer pays for it. Selling prices follow
+ * cost (cost + the Pricing Settings margin); changes are logged.
  */
 #[Signature('app:sync-aliexpress-products')]
-#[Description('Refresh cost, stock and SKU links of AliExpress products from the AliExpress API.')]
+#[Description('Refresh cost, price (cost + margin), stock and SKU links of AliExpress products from the AliExpress API.')]
 class SyncAliExpressProducts extends Command
 {
     public function handle(AliExpressService $aliExpress): int
@@ -39,10 +39,11 @@ class SyncAliExpressProducts extends Command
                         $summary = $aliExpress->syncProductVariants($product);
                         $synced++;
 
-                        if ($summary['cost_changes'] !== [] || $summary['unmatched'] !== []) {
+                        if ($summary['price_changes'] !== [] || $summary['unmatched'] !== []) {
                             Log::info('AliExpress product sync needs review', [
                                 'product_id' => $product->id,
                                 'cost_changes' => $summary['cost_changes'],
+                                'price_changes' => $summary['price_changes'],
                                 'unmatched' => $summary['unmatched'],
                             ]);
                         }

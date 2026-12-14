@@ -30,7 +30,11 @@ class AliExpressProductSyncController extends Controller
         $message = "Synced {$summary['matched']} of {$product->variants->count()} variant(s) with AliExpress.";
 
         if ($summary['cost_changes'] !== []) {
-            $message .= ' Cost changed — '.implode('; ', $summary['cost_changes']).'. Review your retail prices.';
+            $message .= ' Cost changed — '.implode('; ', $summary['cost_changes']).'.';
+        }
+
+        if ($summary['price_changes'] !== []) {
+            $message .= ' Price set to cost + '.PricingSettingsController::profitMarginPercent().'% margin — '.implode('; ', $summary['price_changes']).'.';
         }
 
         if ($summary['out_of_stock'] !== []) {

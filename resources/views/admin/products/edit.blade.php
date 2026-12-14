@@ -45,7 +45,7 @@
 
                     <div class="table-admin p-4 mb-3">
                         <h6 class="mb-3"><i class="bi bi-arrow-repeat me-2 text-muted-slate"></i>Sync from AliExpress API</h6>
-                        <p class="small text-muted-slate">Links each saved variant to its AliExpress SKU so orders can be placed automatically, and updates cost and stock from AliExpress. Retail prices aren't changed. Save any edits first — this reloads the page.</p>
+                        <p class="small text-muted-slate">Links each saved variant to its AliExpress SKU so orders can be placed automatically, updates cost and stock from AliExpress, and sets each variant's price to cost + your {{ $profitMarginPercent }}% margin (shipping is charged separately at checkout). Save any edits first — this reloads the page.</p>
                         @php $unlinkedVariants = $product->variants->filter(fn ($variant) => blank($variant->vendor_sku))->count(); @endphp
                         @if ($product->variants->isNotEmpty())
                             <div class="small mb-2 {{ $unlinkedVariants ? 'text-danger' : 'text-success' }}">

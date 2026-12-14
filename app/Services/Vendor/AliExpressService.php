@@ -3,6 +3,7 @@
 namespace App\Services\Vendor;
 
 use App\Exceptions\VendorApiException;
+use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Models\AppSetting;
 use App\Models\Product;
 use App\Models\TaxRate;
@@ -187,10 +188,14 @@ class AliExpressService
      * Links each of the product's variants to its AliExpress SKU (stored as
      * vendor_sku = sku_id) and refreshes cost and stock from the API. A
      * variant is matched when its color, size or option label names every
-     * distinguishing option of one AliExpress SKU (see matchSku()). Retail prices are
-     * never changed — only cost, so the admin decides on any repricing.
+     * distinguishing option of one AliExpress SKU (see matchSku()).
      *
-     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>}
+     * Each matched variant's selling price is reset to its new cost plus the
+     * profit margin from Pricing Settings, and the product's base retail
+     * price to its cheapest synced variant's price. Shipping is not part of
+     * it: checkout charges AliExpress's live freight quote separately.
+     *
+     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, price_changes: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>}
      */
     public function syncProductVariants(Product $product): array
     {
@@ -201,11 +206,13 @@ class AliExpressService
         }
 
         $skus = collect($this->getProduct($productId)['skus']);
+        $marginPercent = PricingSettingsController::profitMarginPercent();
         $distinguishing = $this->distinguishingOptionNames($skus->all());
         $summary = [
             'matched' => 0,
             'unmatched' => [],
             'cost_changes' => [],
+            'price_changes' => [],
             'out_of_stock' => [],
             'available' => $skus->map(fn ($sku) => $this->optionLabel($sku, $distinguishing))->filter()->unique()->values()->all(),
         ];
@@ -226,10 +233,15 @@ class AliExpressService
 
             if ($sku['price'] !== null) {
                 if ((float) $variant->cost_price !== $sku['price']) {
-                    $summary['cost_changes'][] = "{$variant->option_label}: \${$variant->cost_price} → \${$sku['price']}";
+                    $summary['cost_changes'][] = "{$variant->option_label}: \$".number_format((float) $variant->cost_price, 2).' → $'.number_format($sku['price'], 2);
                 }
 
                 $updates['cost_price'] = $sku['price'];
+                $updates['price'] = round($sku['price'] * (1 + $marginPercent / 100), 2);
+
+                if ((float) $variant->price !== $updates['price']) {
+                    $summary['price_changes'][] = "{$variant->option_label}: \$".number_format((float) $variant->price, 2).' → $'.number_format($updates['price'], 2);
+                }
             }
 
             if ($sku['stock'] <= 0) {
@@ -238,6 +250,12 @@ class AliExpressService
 
             $variant->update($updates);
             $summary['matched']++;
+        }
+
+        $cheapestPrice = $product->variants->filter(fn ($variant) => filled($variant->vendor_sku) && $variant->price !== null)->min('price');
+
+        if ($cheapestPrice !== null) {
+            $product->update(['price' => $cheapestPrice]);
         }
 
         return $summary;

@@ -226,9 +226,10 @@ class AliExpressServiceTest extends TestCase
         $this->assertSame('refreshed-token', json_decode(AppSetting::get('aliexpress.token'), true)['access_token']);
     }
 
-    public function test_syncing_a_product_links_variants_to_their_sku_and_updates_cost_and_stock(): void
+    public function test_syncing_a_product_links_variants_to_their_sku_and_updates_cost_price_and_stock(): void
     {
         $this->connect();
+        AppSetting::set('pricing.profit_margin_percent', '100');
         $this->fakeApi(['aliexpress.ds.product.get' => $this->productResponse()]);
 
         $product = $this->aliExpressProduct(vendorSku: null);
@@ -240,8 +241,12 @@ class AliExpressServiceTest extends TestCase
         $summary = app(AliExpressService::class)->syncProductVariants($product->fresh(['variants', 'vendorProductCandidate']));
 
         $this->assertSame(2, $summary['matched']);
-        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-1', 'vendor_sku' => '111', 'cost_price' => 7.25, 'stock_status' => 'in_stock', 'price' => 20]);
-        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-2', 'vendor_sku' => '222', 'stock_status' => 'out_of_stock']);
+        // Selling price = new cost + the 100% margin from Pricing Settings.
+        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-1', 'vendor_sku' => '111', 'cost_price' => 7.25, 'stock_status' => 'in_stock', 'price' => 14.50]);
+        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-2', 'vendor_sku' => '222', 'cost_price' => 7.50, 'stock_status' => 'out_of_stock', 'price' => 15.00]);
+        // The product's base retail price follows its cheapest synced variant.
+        $this->assertSame('14.50', (string) $product->fresh()->price);
+        $this->assertSame(['Red / Large: $20.00 → $14.50', 'Blue / Large: $20.00 → $15.00'], $summary['price_changes']);
     }
 
     public function test_size_only_variants_match_skus_that_also_carry_a_shared_color_and_ships_from_option(): void
