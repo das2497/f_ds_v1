@@ -117,6 +117,8 @@
                                         <span class="badge rounded-pill" style="background:#EDE9FE;color:#6D28D9">Printful</span>
                                     @elseif ($item->source_vendor === 'cj')
                                         <span class="badge rounded-pill" style="background:#DBEAFE;color:#1E40AF">CJDropshipping</span>
+                                    @elseif ($item->source_vendor === 'aliexpress')
+                                        <span class="badge rounded-pill" style="background:#FFEDD5;color:#C2410C">AliExpress</span>
                                     @else
                                         <span class="text-muted-slate small">—</span>
                                     @endif
@@ -152,11 +154,16 @@
                                         <span class="fw-semibold small">Vendor Order #{{ $vendorOrder->id }}</span>
                                         @if ($vendorOrder->vendor === 'printful')
                                             <span class="badge rounded-pill" style="background:#EDE9FE;color:#6D28D9">Printful</span>
+                                        @elseif ($vendorOrder->vendor === 'aliexpress')
+                                            <span class="badge rounded-pill" style="background:#FFEDD5;color:#C2410C">AliExpress</span>
                                         @else
                                             <span class="badge rounded-pill" style="background:#DBEAFE;color:#1E40AF">CJDropshipping</span>
                                         @endif
                                     </div>
                                     <div class="small text-muted-slate">Internal Ref: {{ $vendorOrder->internal_reference }} &middot; External Ref: {{ $vendorOrder->vendor_external_order_id ?: '—' }}</div>
+                                    @if ($vendorOrder->vendor === 'aliexpress' && $vendorOrder->status === 'submitted' && blank($vendorOrder->tracking_number))
+                                        <div class="small mt-1" style="color:#C2410C"><i class="bi bi-exclamation-circle"></i> Placed unpaid — pay it under My Orders on aliexpress.com, or it won't ship.</div>
+                                    @endif
                                     <div class="mt-1">
                                         @if ($vendorOrder->status === 'submitted')
                                             <span class="badge-status-submitted">Submitted</span>

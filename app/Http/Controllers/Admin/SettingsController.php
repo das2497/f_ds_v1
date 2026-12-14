@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
 use App\Models\AuditLog;
+use App\Services\Vendor\AliExpressService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -27,13 +28,15 @@ class SettingsController extends Controller
         'google.client_id', 'google.client_secret',
         'google_sheets.spreadsheet_id', 'google_sheets.credentials_json', 'google_sheets.sync_token',
         'aliexpress_extension.token',
+        'aliexpress.app_key', 'aliexpress.app_secret', 'aliexpress.logistics_service_name',
     ];
 
-    public function index(): View
+    public function index(AliExpressService $aliExpress): View
     {
         $settings = collect(self::KEYS)->mapWithKeys(fn ($key) => [$key => AppSetting::get($key)]);
+        $aliExpressConnection = $aliExpress->connectionStatus();
 
-        return view('admin.settings-gateways.index', compact('settings'));
+        return view('admin.settings-gateways.index', compact('settings', 'aliExpressConnection'));
     }
 
     public function update(Request $request): RedirectResponse
@@ -73,6 +76,9 @@ class SettingsController extends Controller
             }],
             'google_sheets_sync_token' => ['nullable', 'string', 'max:255'],
             'aliexpress_extension_token' => ['nullable', 'string', 'max:255'],
+            'aliexpress_app_key' => ['nullable', 'string', 'max:64'],
+            'aliexpress_app_secret' => ['nullable', 'string', 'max:255'],
+            'aliexpress_logistics_service_name' => ['nullable', 'string', 'max:100'],
         ]);
 
         $changed = [];
@@ -102,6 +108,9 @@ class SettingsController extends Controller
             'google_sheets_credentials_json' => 'google_sheets.credentials_json',
             'google_sheets_sync_token' => 'google_sheets.sync_token',
             'aliexpress_extension_token' => 'aliexpress_extension.token',
+            'aliexpress_app_key' => 'aliexpress.app_key',
+            'aliexpress_app_secret' => 'aliexpress.app_secret',
+            'aliexpress_logistics_service_name' => 'aliexpress.logistics_service_name',
         ];
 
         foreach ($map as $field => $settingKey) {

@@ -14,8 +14,8 @@ use Tests\TestCase;
 
 /**
  * Regression coverage for a production incident: an order item sourced from
- * a vendor with no automated integration (e.g. 'aliexpress' or 'manual') has
- * no matching value in the vendor_orders.vendor enum (printful|cj). Routing
+ * a vendor with no automated integration (e.g. 'manual') has
+ * no matching value in the vendor_orders.vendor enum (printful|cj|aliexpress). Routing
  * it used to throw a DB truncation error that aborted the whole scheduled
  * app:vendor-sync-job run — silently blocking every other ready order behind
  * it, every five minutes, indefinitely.
@@ -83,7 +83,7 @@ class VendorRoutingResilienceTest extends TestCase
 
     public function test_an_item_from_a_vendor_with_no_automated_integration_is_not_routed_into_a_vendor_order(): void
     {
-        $order = $this->orderWithItem('aliexpress');
+        $order = $this->orderWithItem('manual');
 
         $vendorOrders = app(VendorRouter::class)->routeOrder($order);
 
@@ -101,7 +101,7 @@ class VendorRoutingResilienceTest extends TestCase
 
         // Sorts before the printful order by release_at, so it's processed
         // first in the same chunk — this is exactly the production scenario.
-        $unroutable = $this->orderWithItem('aliexpress', 'first');
+        $unroutable = $this->orderWithItem('manual', 'first');
         $unroutable->update(['release_at' => now()->subMinutes(5)]);
 
         $routable = $this->orderWithItem('printful', 'second');

@@ -3,7 +3,9 @@
 use App\Http\Controllers\Account\DashboardController as AccountDashboardController;
 use App\Http\Controllers\Account\OrderController as AccountOrderController;
 use App\Http\Controllers\Admin\AiResearchController;
+use App\Http\Controllers\Admin\AliExpressConnectionController;
 use App\Http\Controllers\Admin\AliExpressPrefillController;
+use App\Http\Controllers\Admin\AliExpressProductSyncController;
 use App\Http\Controllers\Admin\AnalyticsDemandController;
 use App\Http\Controllers\Admin\AnalyticsUtmController;
 use App\Http\Controllers\Admin\AuditLogController as AdminAuditLogController;
@@ -118,6 +120,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('/products', [AdminProductController::class, 'store'])->name('products.store');
     Route::get('/products/{product}/edit', [AdminProductController::class, 'edit'])->name('products.edit');
     Route::put('/products/{product}', [AdminProductController::class, 'update'])->name('products.update');
+    Route::post('/products/{product}/aliexpress-sync', AliExpressProductSyncController::class)->name('products.aliexpress-sync');
     Route::get('/products/{product}/images/download', [AdminProductController::class, 'downloadImage'])->name('products.images.download');
 
     Route::post('/product-designs/upload-image', [ProductDesignController::class, 'uploadImage'])->name('product-designs.upload-image');
@@ -243,6 +246,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:super-admin'])
     Route::get('/settings-gateways', [AdminSettingsController::class, 'index'])->name('settings-gateways');
     Route::put('/settings-gateways', [AdminSettingsController::class, 'update'])->name('settings-gateways.update');
     Route::post('/settings-gateways/google-sheets-backfill', [AdminSettingsController::class, 'backfillGoogleSheets'])->name('settings-gateways.google-sheets-backfill');
+    Route::get('/aliexpress/connect', [AliExpressConnectionController::class, 'connect'])->name('aliexpress.connect');
+    Route::get('/aliexpress/callback', [AliExpressConnectionController::class, 'callback'])->name('aliexpress.callback');
+    Route::delete('/aliexpress/connection', [AliExpressConnectionController::class, 'disconnect'])->name('aliexpress.disconnect');
 
     Route::get('/pricing-settings', [PricingSettingsController::class, 'index'])->name('pricing-settings');
     Route::put('/pricing-settings', [PricingSettingsController::class, 'update'])->name('pricing-settings.update');
@@ -280,4 +286,4 @@ Route::get('/migrate', function () {
 
 require __DIR__.'/auth.php';
 
-# routes
+// routes

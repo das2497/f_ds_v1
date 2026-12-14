@@ -1,0 +1,264 @@
+<?php
+
+namespace Tests\Feature\Vendor;
+
+use App\Exceptions\VendorApiException;
+use App\Models\AppSetting;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\TaxRate;
+use App\Models\VendorProductCandidate;
+use App\Services\Fulfillment\FulfillmentEngine;
+use App\Services\Vendor\AliExpressService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class AliExpressServiceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['services.aliexpress.app_key' => '12345678', 'services.aliexpress.app_secret' => 'helloworld']);
+        TaxRate::create(['state_code' => 'NJ', 'state_name' => 'New Jersey', 'rate' => 0.0663]);
+    }
+
+    private function connect(?int $expiresInMs = 86_400_000): void
+    {
+        $nowMs = (int) (microtime(true) * 1000);
+
+        AppSetting::set('aliexpress.token', json_encode([
+            'access_token' => 'live-token',
+            'refresh_token' => 'refresh-1',
+            'expire_time' => $nowMs + $expiresInMs,
+            'refresh_token_valid_time' => $nowMs + 30 * 86_400_000,
+            'user_nick' => 'shobley-ds',
+        ]));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function productResponse(int $redStock = 50): array
+    {
+        return ['aliexpress_ds_product_get_response' => [
+            'result' => [
+                'ae_item_base_info_dto' => ['subject' => 'Desk Lamp'],
+                'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [
+                    [
+                        'sku_id' => '111', 'sku_attr' => '14:29#Red;5:100', 'offer_sale_price' => '7.25',
+                        'sku_available_stock' => $redStock,
+                        'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [
+                            ['sku_property_name' => 'Color', 'sku_property_value' => 'red', 'property_value_definition_name' => 'Red'],
+                            ['sku_property_name' => 'Size', 'sku_property_value' => 'Large'],
+                        ]],
+                    ],
+                    [
+                        'sku_id' => '222', 'sku_attr' => '14:173#Blue;5:100', 'offer_sale_price' => '7.50',
+                        'sku_available_stock' => 0,
+                        'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [
+                            ['sku_property_name' => 'Color', 'sku_property_value' => 'blue', 'property_value_definition_name' => 'Blue'],
+                            ['sku_property_name' => 'Size', 'sku_property_value' => 'Large'],
+                        ]],
+                    ],
+                ]],
+            ],
+            'rsp_code' => 200,
+        ]];
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $responses  keyed by API method
+     */
+    private function fakeApi(array $responses): void
+    {
+        Http::fake(function (Request $request) use ($responses) {
+            $method = $request['method'] ?? null;
+
+            return Http::response($responses[$method] ?? ['error_response' => ['code' => 'NotFaked', 'msg' => (string) $method]]);
+        });
+    }
+
+    private function aliExpressProduct(?string $vendorSku = '111'): Product
+    {
+        $candidate = VendorProductCandidate::create([
+            'vendor' => 'aliexpress', 'vendor_external_id' => '1005001234', 'raw_payload' => [], 'title' => 'Desk Lamp', 'base_cost' => 7, 'status' => 'listed',
+        ]);
+
+        $product = Product::create([
+            'vendor_product_candidate_id' => $candidate->id,
+            'source_vendor' => 'aliexpress',
+            'source_url' => 'https://www.aliexpress.com/item/1005001234.html',
+            'title' => 'Desk Lamp',
+            'slug' => 'desk-lamp',
+            'price' => 20,
+        ]);
+
+        ProductVariant::create([
+            'product_id' => $product->id, 'sku' => 'ALI-1', 'vendor_sku' => $vendorSku, 'option_label' => 'Red / Large',
+            'color' => 'Red', 'size' => 'Large', 'cost_price' => 7, 'price' => 20, 'stock_status' => 'in_stock', 'is_active' => true,
+        ]);
+
+        return $product->load('variants');
+    }
+
+    private function paidOrderFor(Product $product): Order
+    {
+        $variant = $product->variants->first();
+
+        $order = Order::create([
+            'order_number' => 'SHB-77777', 'email' => 'customer@example.com', 'phone' => '+1 (555) 010-2030',
+            'shipping_name' => 'Jane Doe', 'shipping_address_line1' => '1 Main St', 'shipping_city' => 'Vineland',
+            'shipping_state' => 'NJ', 'shipping_zip' => '08360', 'shipping_country' => 'US', 'shipping_method' => 'standard',
+            'subtotal' => 20, 'shipping_total' => 0, 'tax_total' => 0, 'total' => 20, 'currency' => 'USD',
+            'status' => 'paid', 'release_at' => now()->subMinute(),
+        ]);
+
+        OrderItem::create([
+            'order_id' => $order->id, 'product_variant_id' => $variant->id, 'product_title' => $product->title,
+            'variant_option_label' => $variant->option_label, 'sku' => $variant->sku, 'source_vendor' => 'aliexpress',
+            'unit_price' => 20, 'unit_cost' => 7, 'quantity' => 2, 'line_total' => 40,
+        ]);
+
+        return $order;
+    }
+
+    public function test_requests_are_signed_with_hmac_sha256_as_in_aliexpresss_documented_example(): void
+    {
+        Http::fake(['*/rest/auth/token/create' => Http::response(['code' => '0', 'access_token' => 'new-token'])]);
+        $this->travelTo(Carbon::createFromTimestampMs(1517820392000));
+
+        app(AliExpressService::class)->connectWithCode('3_500102_JxZ05Ux3cnnSSUm6dCxYg6Q26');
+
+        Http::assertSent(fn (Request $request) => $request['sign'] === '35607762342831B6A417A0DED84B79C05FEFBF116969C48AD6DC00279A9F4D81');
+    }
+
+    public function test_a_paid_order_is_placed_unpaid_on_aliexpress_with_the_resolved_sku_and_full_state_name(): void
+    {
+        $this->connect();
+        $this->fakeApi([
+            'aliexpress.ds.product.get' => $this->productResponse(),
+            'aliexpress.ds.order.create' => ['aliexpress_ds_order_create_response' => [
+                'result' => ['is_success' => true, 'order_list' => ['number' => [8198352049851315]]],
+            ]],
+        ]);
+
+        $order = $this->paidOrderFor($this->aliExpressProduct());
+
+        app(FulfillmentEngine::class)->submitReadyOrders();
+
+        $this->assertDatabaseHas('vendor_orders', [
+            'order_id' => $order->id,
+            'vendor' => 'aliexpress',
+            'status' => 'submitted',
+            'vendor_external_order_id' => '8198352049851315',
+        ]);
+
+        Http::assertSent(function (Request $request) {
+            if (($request['method'] ?? null) !== 'aliexpress.ds.order.create') {
+                return false;
+            }
+
+            $extend = json_decode($request['ds_extend_request'], true);
+            $place = json_decode($request['param_place_order_request4_open_api_d_t_o'], true);
+
+            return $extend['payment']['try_to_pay'] === 'false'
+                && $place['out_order_id'] === 'SHB-77777-aliexpress'
+                && $place['product_items'] === [['product_id' => 1005001234, 'product_count' => 2, 'sku_attr' => '14:29#Red;5:100']]
+                && $place['logistics_address']['province'] === 'New Jersey'
+                && $place['logistics_address']['mobile_no'] === '5550102030'
+                && $place['logistics_address']['country'] === 'US';
+        });
+    }
+
+    public function test_an_unlinked_variant_fails_with_a_clear_reason_instead_of_ordering_a_guess(): void
+    {
+        $this->connect();
+        $this->fakeApi(['aliexpress.ds.product.get' => $this->productResponse()]);
+
+        $order = $this->paidOrderFor($this->aliExpressProduct(vendorSku: null));
+
+        app(FulfillmentEngine::class)->submitReadyOrders();
+
+        $vendorOrder = $order->vendorOrders()->first();
+        $this->assertSame('failed', $vendorOrder->status);
+        $this->assertStringContainsString('Sync from AliExpress API', $vendorOrder->attempts()->first()->error_message);
+        Http::assertNotSent(fn (Request $request) => ($request['method'] ?? null) === 'aliexpress.ds.order.create');
+    }
+
+    public function test_a_sku_sold_out_on_aliexpress_is_not_ordered(): void
+    {
+        $this->connect();
+        $this->fakeApi(['aliexpress.ds.product.get' => $this->productResponse(redStock: 1)]);
+
+        $this->expectException(VendorApiException::class);
+        $this->expectExceptionMessage('only 1 left');
+
+        app(AliExpressService::class)->createOrder('SHB-1-aliexpress', [
+            ['vendor_sku' => '111', 'quantity' => 2, 'product_id' => '1005001234', 'label' => 'Desk Lamp'],
+        ], ['name' => 'Jane Doe', 'address1' => '1 Main St', 'address2' => null, 'city' => 'Vineland', 'state_code' => 'NJ', 'zip' => '08360', 'country_code' => 'US']);
+    }
+
+    public function test_an_access_token_about_to_expire_is_refreshed_before_the_call(): void
+    {
+        $this->connect(expiresInMs: 60_000);
+
+        Http::fake(function (Request $request) {
+            if (str_contains($request->url(), '/rest/auth/token/refresh')) {
+                return Http::response(['code' => '0', 'access_token' => 'refreshed-token', 'refresh_token' => 'refresh-2',
+                    'expire_time' => (int) (microtime(true) * 1000) + 86_400_000]);
+            }
+
+            return Http::response($this->productResponse());
+        });
+
+        app(AliExpressService::class)->getProduct('1005001234');
+
+        Http::assertSent(fn (Request $request) => ($request['method'] ?? null) === 'aliexpress.ds.product.get'
+            && $request['access_token'] === 'refreshed-token');
+        $this->assertSame('refreshed-token', json_decode(AppSetting::get('aliexpress.token'), true)['access_token']);
+    }
+
+    public function test_syncing_a_product_links_variants_to_their_sku_and_updates_cost_and_stock(): void
+    {
+        $this->connect();
+        $this->fakeApi(['aliexpress.ds.product.get' => $this->productResponse()]);
+
+        $product = $this->aliExpressProduct(vendorSku: null);
+        ProductVariant::create([
+            'product_id' => $product->id, 'sku' => 'ALI-2', 'option_label' => 'Blue / Large', 'color' => 'Blue', 'size' => 'Large',
+            'cost_price' => 7, 'price' => 20, 'stock_status' => 'in_stock', 'is_active' => true,
+        ]);
+
+        $summary = app(AliExpressService::class)->syncProductVariants($product->fresh(['variants', 'vendorProductCandidate']));
+
+        $this->assertSame(2, $summary['matched']);
+        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-1', 'vendor_sku' => '111', 'cost_price' => 7.25, 'stock_status' => 'in_stock', 'price' => 20]);
+        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-2', 'vendor_sku' => '222', 'stock_status' => 'out_of_stock']);
+    }
+
+    public function test_tracking_is_read_from_the_aliexpress_order(): void
+    {
+        $this->connect();
+        $this->fakeApi(['aliexpress.trade.ds.order.get' => ['aliexpress_trade_ds_order_get_response' => ['result' => [
+            'order_status' => 'WAIT_BUYER_ACCEPT_GOODS',
+            'logistics_info_list' => ['aeop_order_logistics_info' => [['logistics_no' => 'LP00123', 'logistics_service' => 'Cainiao']]],
+        ]]]]);
+
+        $tracking = app(AliExpressService::class)->getTracking('SHB-1-aliexpress', '8198352049851315');
+
+        $this->assertSame([
+            'vendor_status' => 'WAIT_BUYER_ACCEPT_GOODS',
+            'tracking_number' => 'LP00123',
+            'carrier' => 'Cainiao',
+            'tracking_url' => null,
+        ], $tracking);
+    }
+}

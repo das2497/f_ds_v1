@@ -23,7 +23,7 @@
                     @php
                         $display = $order->displayStatus();
                         $vendors = $order->items->pluck('source_vendor')->filter()->unique();
-                        $vendorMeta = ['printful' => ['Printful', '#EDE9FE', '#6D28D9'], 'cj' => ['CJDropshipping', '#DBEAFE', '#1E40AF']];
+                        $vendorMeta = ['printful' => ['Printful', '#EDE9FE', '#6D28D9'], 'cj' => ['CJDropshipping', '#DBEAFE', '#1E40AF'], 'aliexpress' => ['AliExpress', '#FFEDD5', '#C2410C']];
                         $detailUrl = route('admin.orders.show', $order);
                     @endphp
                     <tr class="admin-order-row" onclick="window.location='{{ $detailUrl }}'" style="cursor:pointer">

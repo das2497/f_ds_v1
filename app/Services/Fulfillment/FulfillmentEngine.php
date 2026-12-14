@@ -7,6 +7,7 @@ use App\Mail\OrderTrackingMail;
 use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Models\VendorOrder;
+use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\CJService;
 use App\Services\Vendor\PrintfulService;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,7 @@ class FulfillmentEngine
         private readonly VendorRouter $router,
         private readonly PrintfulService $printful,
         private readonly CJService $cj,
+        private readonly AliExpressService $aliExpress,
     ) {}
 
     /**
@@ -130,7 +132,7 @@ class FulfillmentEngine
      * Vendor states after which nothing about the shipment changes any
      * more, so the order stops being polled.
      */
-    private const FINAL_VENDOR_STATUSES = ['DELIVERED', 'CANCELLED', 'CANCELED', 'FULFILLED', 'ARCHIVED'];
+    private const FINAL_VENDOR_STATUSES = ['DELIVERED', 'CANCELLED', 'CANCELED', 'FULFILLED', 'ARCHIVED', 'FINISH'];
 
     /**
      * Polls the vendor for status + tracking on recently submitted orders
@@ -152,6 +154,7 @@ class FulfillmentEngine
                 $service = match ($vendorOrder->vendor) {
                     'printful' => $this->printful,
                     'cj' => $this->cj,
+                    'aliexpress' => $this->aliExpress,
                     default => null,
                 };
 
@@ -230,6 +233,7 @@ class FulfillmentEngine
         $service = match ($vendorOrder->vendor) {
             'printful' => $this->printful,
             'cj' => $this->cj,
+            'aliexpress' => $this->aliExpress,
             default => null,
         };
 
@@ -303,7 +307,7 @@ class FulfillmentEngine
             $result = $existing ?? $service->createOrder(
                 $vendorOrder->internal_reference,
                 $this->vendorItemsPayload($vendorOrder),
-                $this->shippingAddressPayload($vendorOrder->order),
+                $this->shippingAddressPayload($vendorOrder->order, $vendorOrder->vendor),
             );
 
             $vendorOrder->update([
@@ -335,12 +339,12 @@ class FulfillmentEngine
     }
 
     /**
-     * @return array<int, array{vendor_sku: string, quantity: int, files?: array<int, array{type: string, url: string}>}>
+     * @return array<int, array{vendor_sku: ?string, quantity: int, files?: array<int, array{type: string, url: string}>, product_id?: ?string, label?: string}>
      */
     private function vendorItemsPayload(VendorOrder $vendorOrder): array
     {
         return $vendorOrder->items()
-            ->with('orderItem.variant')
+            ->with('orderItem.variant.product.vendorProductCandidate')
             ->get()
             ->map(function ($item) use ($vendorOrder) {
                 $payload = [
@@ -364,6 +368,14 @@ class FulfillmentEngine
                     $payload['files'] = $this->printful->buildOrderFiles($designData);
                 }
 
+                if ($vendorOrder->vendor === 'aliexpress') {
+                    // vendor_sku is the AliExpress sku_id (set by "Sync from
+                    // AliExpress API"); never fall back to our internal SKU.
+                    $payload['vendor_sku'] = $item->orderItem->variant?->vendor_sku;
+                    $payload['product_id'] = AliExpressService::productIdFor($item->orderItem->variant?->product);
+                    $payload['label'] = trim("{$item->orderItem->product_title} / {$item->orderItem->variant_option_label}", ' /');
+                }
+
                 return $payload;
             })
             ->all();
@@ -372,9 +384,9 @@ class FulfillmentEngine
     /**
      * @return array<string, mixed>
      */
-    private function shippingAddressPayload(Order $order): array
+    private function shippingAddressPayload(Order $order, string $vendor): array
     {
-        return [
+        $address = [
             'name' => $order->shipping_name,
             'address1' => $order->shipping_address_line1,
             'address2' => $order->shipping_address_line2,
@@ -383,5 +395,13 @@ class FulfillmentEngine
             'zip' => $order->shipping_zip,
             'country_code' => $order->shipping_country,
         ];
+
+        // AliExpress's address check wants a phone; the others are sent
+        // the exact shape they always were.
+        if ($vendor === 'aliexpress') {
+            $address['phone'] = $order->phone;
+        }
+
+        return $address;
     }
 }

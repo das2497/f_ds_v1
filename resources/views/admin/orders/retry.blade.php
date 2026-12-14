@@ -21,6 +21,8 @@
                         <td>
                             @if ($vendorOrder->vendor === 'printful')
                                 <span class="badge rounded-pill" style="background:#EDE9FE;color:#6D28D9">Printful</span>
+                            @elseif ($vendorOrder->vendor === 'aliexpress')
+                                <span class="badge rounded-pill" style="background:#FFEDD5;color:#C2410C">AliExpress</span>
                             @else
                                 <span class="badge rounded-pill" style="background:#DBEAFE;color:#1E40AF">CJDropshipping</span>
                             @endif

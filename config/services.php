@@ -66,6 +66,16 @@ return [
         'sync_token' => env('GOOGLE_SHEETS_SYNC_TOKEN'),
     ],
 
+    // Setup: AliExpress Open Platform > App Console > your Drop Shipping
+    // app > AppKey / App Secret. The callback URL registered there must be
+    // exactly {APP_URL}/admin/aliexpress/callback. logistics_service_name is
+    // optional (e.g. "CAINIAO_FULFILLMENT_STD"); blank lets AliExpress pick.
+    'aliexpress' => [
+        'app_key' => env('ALIEXPRESS_APP_KEY'),
+        'app_secret' => env('ALIEXPRESS_APP_SECRET'),
+        'logistics_service_name' => env('ALIEXPRESS_LOGISTICS_SERVICE_NAME'),
+    ],
+
     // Setup: any random string, entered into the Chrome extension's
     // "Store settings" panel (resources/chrome-extension/aliexpress-importer).
     'aliexpress_extension' => [

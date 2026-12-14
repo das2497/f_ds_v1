@@ -15,6 +15,12 @@ Schedule::command('app:vendor-sync-job')
     ->everyFiveMinutes()
     ->withoutOverlapping();
 
+// Keeps AliExpress cost/stock current, so a variant that sold out there
+// is marked out of stock here before anyone can pay for it.
+Schedule::command('app:sync-aliexpress-products')
+    ->dailyAt('03:30')
+    ->withoutOverlapping();
+
 // Checkouts customers never finish paying for sit at pending_payment
 // forever otherwise — this just closes them out after a day's grace period.
 Schedule::command('app:expire-abandoned-orders')

@@ -165,6 +165,54 @@
             </div>
         </div>
 
+        <div class="table-admin p-4 mb-3" id="aliexpress-api">
+            <h6 class="mb-3"><i class="bi bi-bag-check me-2 text-accent"></i>AliExpress Dropshipping API</h6>
+            <div class="small text-muted-slate mb-3">Places AliExpress orders and syncs tracking automatically. Orders are created <strong>unpaid</strong> — pay each one yourself under My Orders on aliexpress.com.</div>
+            @error('aliexpress')
+                <div class="alert alert-danger small py-2">{{ $message }}</div>
+            @enderror
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label small">App Key</label>
+                    <input type="text" name="aliexpress_app_key" class="form-control" placeholder="{{ $settings['aliexpress.app_key'] ?: 'e.g. 565808' }}">
+                    <div class="form-text">AliExpress Open Platform &gt; App Console &gt; your Drop Shipping app &gt; AppKey.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">App Secret</label>
+                    <input type="password" name="aliexpress_app_secret" class="form-control" placeholder="{{ $mask($settings['aliexpress.app_secret']) }}" autocomplete="off">
+                    <div class="form-text">Same page &gt; App Secret &gt; View. Don't click Reset there — that invalidates the saved secret.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Shipping Method (optional)</label>
+                    <input type="text" name="aliexpress_logistics_service_name" class="form-control" placeholder="{{ $settings['aliexpress.logistics_service_name'] ?: 'blank = AliExpress default' }}">
+                    <div class="form-text">An AliExpress delivery code such as <code>CAINIAO_FULFILLMENT_STD</code>, used for every item. Leave blank to let AliExpress choose.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Connection</label>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        @if ($aliExpressConnection && ! $aliExpressConnection['expired'])
+                            <span class="badge text-bg-success">Connected{{ $aliExpressConnection['account'] ? ' — '.$aliExpressConnection['account'] : '' }}</span>
+                            <a href="{{ route('admin.aliexpress.connect') }}" class="btn btn-sm btn-outline-secondary">Reconnect</a>
+                            <button type="submit" form="aliexpressDisconnectForm" class="btn btn-sm btn-outline-danger">Disconnect</button>
+                        @else
+                            @if ($aliExpressConnection)
+                                <span class="badge text-bg-danger">Expired</span>
+                            @endif
+                            <a href="{{ route('admin.aliexpress.connect') }}" class="btn btn-sm btn-accent">Connect AliExpress</a>
+                        @endif
+                    </div>
+                    <div class="form-text">
+                        @if ($aliExpressConnection && $aliExpressConnection['refresh_expires_at'])
+                            Sign-in valid until {{ $aliExpressConnection['refresh_expires_at']->timezone(config('app.timezone'))->format('M j, Y g:i A') }} — reconnect before then.
+                        @else
+                            Save the App Key and Secret first, then sign in with your AliExpress dropshipper account.
+                        @endif
+                        Callback URL to register on AliExpress: <code>{{ route('admin.aliexpress.callback') }}</code>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="table-admin p-4 mb-3">
             <h6 class="mb-3"><i class="bi bi-graph-up-arrow me-2 text-accent"></i>Marketing Attribution (server-side conversion events)</h6>
             <div class="small text-muted-slate mb-3">Optional — every service below no-ops safely when unconfigured. These send purchase/refund events server-side, alongside (not instead of) the browser-side pixels.</div>
@@ -226,4 +274,9 @@
             <button type="submit" class="btn btn-outline-secondary btn-sm">Push existing products &amp; variants to the Sheet now</button>
         </form>
     </div>
+
+    <form id="aliexpressDisconnectForm" action="{{ route('admin.aliexpress.disconnect') }}" method="POST" onsubmit="return confirm('Disconnect AliExpress? Orders won\'t be placed or tracked there until you connect again.')">
+        @csrf
+        @method('DELETE')
+    </form>
 </x-admin-layout>
