@@ -127,7 +127,67 @@ class CheckoutAliExpressShippingQuoteTest extends TestCase
         $this->withCredentials()->withCookie('cart_token', 'ae-ship-session')
             ->postJson(route('checkout.shipping-quote'), ['shipping_zip' => '10001'])
             ->assertOk()
-            ->assertJson(['standard' => 6.40, 'express' => 17.89, 'source' => 'aliexpress_live']);
+            // Only one delivery option: express can't be any faster, so it costs the same.
+            ->assertJson(['standard' => 6.40, 'express' => 6.40, 'source' => 'aliexpress_live']);
+    }
+
+    public function test_express_is_quoted_at_each_lines_fastest_option_with_aliexpresss_delivery_days(): void
+    {
+        $this->fakeFreight([
+            '111' => [
+                $this->option('CAINIAO_STANDARD', '6.40', 20) + ['min_delivery_days' => 12],
+                $this->option('AE_EXPRESS', '18.00', 8) + ['min_delivery_days' => 5],
+            ],
+            '222' => [
+                $this->option('CAINIAO_FULFILLMENT_STD', '0.00', 15, free: true) + ['min_delivery_days' => 10],
+                $this->option('DHL', '25.00', 6) + ['min_delivery_days' => 3],
+            ],
+        ]);
+        $cart = Cart::create(['session_id' => 'ae-ship-session']);
+        $this->addAliExpressItem($cart, '1005001', '111');
+        $this->addAliExpressItem($cart, '1005002', '222');
+
+        $this->withCredentials()->withCookie('cart_token', 'ae-ship-session')
+            ->postJson(route('checkout.shipping-quote'), ['shipping_zip' => '10001'])
+            ->assertOk()
+            ->assertJson([
+                'standard' => 6.40,
+                'express' => 43.00,
+                // The order has arrived once its slowest line has.
+                'standard_days' => '12–20 days',
+                'express_days' => '5–8 days',
+            ]);
+
+        $this->submitCheckout('express');
+
+        $this->assertSame('43.00', (string) Order::firstOrFail()->shipping_total);
+    }
+
+    public function test_an_express_order_is_placed_with_the_fastest_delivery_option(): void
+    {
+        Http::fake(function (Request $request) {
+            return match ($request['method'] ?? null) {
+                'aliexpress.ds.freight.query' => Http::response(['aliexpress_ds_freight_query_response' => ['result' => [
+                    'success' => true, 'code' => 200,
+                    'delivery_options' => ['delivery_option_d_t_o' => [$this->option('CAINIAO_STANDARD', '6.40', 20), $this->option('AE_EXPRESS', '18.00', 8)]],
+                ]]]),
+                'aliexpress.ds.product.get' => Http::response(['aliexpress_ds_product_get_response' => ['result' => [
+                    'ae_item_sku_info_dtos' => ['ae_item_sku_info_d_t_o' => [['sku_id' => '111', 'sku_attr' => '14:29', 'offer_sale_price' => '10', 'sku_available_stock' => 9]]],
+                ]]]),
+                'aliexpress.ds.order.create' => Http::response(['aliexpress_ds_order_create_response' => ['result' => [
+                    'is_success' => true, 'order_list' => ['number' => [42]],
+                ]]]),
+                default => Http::response(['error_response' => ['code' => 'NotFaked']]),
+            };
+        });
+
+        app(AliExpressService::class)->createOrder('SHB-2-aliexpress', [['product_id' => '1005001', 'vendor_sku' => '111', 'quantity' => 1]], [
+            'name' => 'Jane Doe', 'address1' => '123 Main St', 'address2' => null, 'city' => 'New York',
+            'state_code' => 'NY', 'zip' => '10001', 'country_code' => 'US', 'shipping_method' => 'express',
+        ]);
+
+        Http::assertSent(fn (Request $request) => ($request['method'] ?? null) === 'aliexpress.ds.order.create'
+            && json_decode($request['param_place_order_request4_open_api_d_t_o'], true)['product_items'][0]['logistics_service_name'] === 'AE_EXPRESS');
     }
 
     public function test_an_unsynced_or_undeliverable_item_falls_back_to_the_flat_rate(): void

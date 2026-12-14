@@ -320,7 +320,7 @@ class AliExpressServiceTest extends TestCase
         $summary = app(AliExpressService::class)->syncProductVariants($product->fresh(['variants', 'vendorProductCandidate']));
 
         $this->assertSame([
-            'Red / Large: $4.20 via CAINIAO_STANDARD (up to 20 days)',
+            'Red / Large: standard $4.20 via CAINIAO_STANDARD (up to 20 days), no faster option',
             'Blue / Large: no quote — AliExpress: DELIVERY_NOT_AVAILABLE_TO_YOUR_ADDRESS (code 505)',
         ], $summary['shipping']);
     }

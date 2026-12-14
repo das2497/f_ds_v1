@@ -94,7 +94,7 @@ class ShippingTaxService
      * Both shipping options' prices for a cart, for the checkout page to
      * show before the order is placed.
      *
-     * @return array{standard: float, express: float, source: string}
+     * @return array{standard: float, express: float, source: string, standard_days: ?string, express_days: ?string}
      */
     public function shippingRates(Cart $cart, ?string $zip = null): array
     {
@@ -103,7 +103,7 @@ class ShippingTaxService
 
     /**
      * @param  Collection<int, CartItem>  $items
-     * @return array{standard: float, express: float, source: string}
+     * @return array{standard: float, express: float, source: string, standard_days: ?string, express_days: ?string}
      */
     private function shippingRatesFor(Collection $items, ?string $zip): array
     {
@@ -112,8 +112,9 @@ class ShippingTaxService
         $aliExpressItems = $items->filter(fn ($item) => $vendorOf($item) === 'aliexpress');
         $otherItems = $items->reject(fn ($item) => in_array($vendorOf($item), ['cj', 'aliexpress'], true));
 
-        $liveTotal = 0.0;
+        $otherStandard = 0.0;
         $sources = [];
+        $aliExpressQuote = null;
 
         if ($cjItems->isNotEmpty()) {
             $cjQuote = $cjItems->every(fn ($item) => filled($item->variant->vendor_sku))
@@ -128,10 +129,10 @@ class ShippingTaxService
                 : null;
 
             if ($cjQuote === null) {
-                return [...self::SHIPPING_RATES, 'source' => 'flat_rate'];
+                return $this->flatRates();
             }
 
-            $liveTotal += $cjQuote;
+            $otherStandard += $cjQuote;
             $sources[] = 'cj_live';
         }
 
@@ -146,23 +147,54 @@ class ShippingTaxService
             );
 
             if ($aliExpressQuote === null) {
-                return [...self::SHIPPING_RATES, 'source' => 'flat_rate'];
+                return $this->flatRates();
             }
 
-            $liveTotal += $aliExpressQuote;
             $sources[] = 'aliexpress_live';
         }
 
         if ($sources === []) {
-            return [...self::SHIPPING_RATES, 'source' => 'flat_rate'];
+            return $this->flatRates();
         }
 
-        $standard = round($liveTotal + ($otherItems->isNotEmpty() ? self::SHIPPING_RATES['standard'] : 0), 2);
+        if ($otherItems->isNotEmpty()) {
+            $otherStandard += self::SHIPPING_RATES['standard'];
+        }
+
+        // AliExpress lines are quoted at their own express speed; everything
+        // else keeps the fixed express surcharge.
+        $hasNonAliExpressItems = $cjItems->isNotEmpty() || $otherItems->isNotEmpty();
+        $otherExpress = $hasNonAliExpressItems ? $otherStandard + self::EXPRESS_SURCHARGE : 0.0;
+        $onlyAliExpress = ! $hasNonAliExpressItems;
 
         return [
-            'standard' => $standard,
-            'express' => round($standard + self::EXPRESS_SURCHARGE, 2),
+            'standard' => round($otherStandard + ($aliExpressQuote['standard'] ?? 0), 2),
+            'express' => round($otherExpress + ($aliExpressQuote['express'] ?? 0), 2),
             'source' => implode('+', $sources),
+            // Delivery estimates are only AliExpress's own, so they're shown
+            // only when nothing else in the cart could ship on another timeline.
+            'standard_days' => $onlyAliExpress ? $this->daysLabel($aliExpressQuote['standard_days'] ?? null) : null,
+            'express_days' => $onlyAliExpress ? $this->daysLabel($aliExpressQuote['express_days'] ?? null) : null,
         ];
+    }
+
+    /**
+     * @return array{standard: float, express: float, source: string, standard_days: null, express_days: null}
+     */
+    private function flatRates(): array
+    {
+        return [...self::SHIPPING_RATES, 'source' => 'flat_rate', 'standard_days' => null, 'express_days' => null];
+    }
+
+    /**
+     * @param  array{0: int, 1: int}|null  $days
+     */
+    private function daysLabel(?array $days): ?string
+    {
+        if ($days === null) {
+            return null;
+        }
+
+        return $days[0] === $days[1] ? "{$days[1]} days" : "{$days[0]}–{$days[1]} days";
     }
 }

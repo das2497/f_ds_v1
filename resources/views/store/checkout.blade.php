@@ -78,7 +78,7 @@
                             <input class="form-check-input me-2" type="radio" name="shipping_method" value="standard" id="shipStandard" checked>
                             <label class="form-check-label" for="shipStandard">
                                 <strong>Standard Shipping</strong>
-                                <div class="small text-muted-slate">5–7 business days</div>
+                                <div class="small text-muted-slate" data-shipping-days="standard" data-default-days="5–7 business days">{{ $shippingRates['standard_days'] ?? '5–7 business days' }}</div>
                             </label>
                         </div>
                         <div class="fw-semibold" data-shipping-price="standard">${{ number_format($shippingRates['standard'], 2) }}</div>
@@ -88,7 +88,7 @@
                             <input class="form-check-input me-2" type="radio" name="shipping_method" value="express" id="shipExpress">
                             <label class="form-check-label" for="shipExpress">
                                 <strong>Express Shipping</strong>
-                                <div class="small text-muted-slate">2–3 business days</div>
+                                <div class="small text-muted-slate" data-shipping-days="express" data-default-days="2–3 business days">{{ $shippingRates['express_days'] ?? '2–3 business days' }}</div>
                             </label>
                         </div>
                         <div class="fw-semibold" data-shipping-price="express">${{ number_format($shippingRates['express'], 2) }}</div>
@@ -122,6 +122,10 @@
                                     const el = document.querySelector(`[data-shipping-price="${method}"]`);
                                     if (el && typeof rates[method] === 'number') {
                                         el.textContent = '$' + rates[method].toFixed(2);
+                                    }
+                                    const days = document.querySelector(`[data-shipping-days="${method}"]`);
+                                    if (days) {
+                                        days.textContent = rates[method + '_days'] || days.dataset.defaultDays;
                                     }
                                 }
                             } catch (e) {

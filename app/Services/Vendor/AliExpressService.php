@@ -255,7 +255,10 @@ class AliExpressService
 
             $freight = $this->freightLookup($productId, $sku['sku_id'], 1);
             $summary['shipping'][] = $freight['option']
-                ? "{$variant->option_label}: \$".number_format($freight['option']['fee'], 2)." via {$freight['option']['code']}".($freight['option']['max_days'] ? " (up to {$freight['option']['max_days']} days)" : '')
+                ? "{$variant->option_label}: standard \$".number_format($freight['option']['fee'], 2)." via {$freight['option']['code']}".($freight['option']['max_days'] ? " (up to {$freight['option']['max_days']} days)" : '')
+                    .($freight['express'] && $freight['express']['code'] !== $freight['option']['code']
+                        ? ', express $'.number_format($freight['express']['fee'], 2)." via {$freight['express']['code']}".($freight['express']['max_days'] ? " (up to {$freight['express']['max_days']} days)" : '')
+                        : ', no faster option')
                 : "{$variant->option_label}: no quote — {$freight['error']}";
         }
 
@@ -445,17 +448,23 @@ class AliExpressService
 
     /**
      * Live shipping cost for a set of AliExpress cart lines, via
-     * aliexpress.ds.freight.query — one quote per line, summed. AliExpress
-     * bills shipping per seller order, so lines from the same seller can
-     * end up a little cheaper than quoted, never dearer.
+     * aliexpress.ds.freight.query — one quote per line, summed, for both
+     * speeds: standard is each line's cheapest delivery option (or the
+     * shipping method set on the gateway settings page), express its
+     * fastest. AliExpress bills shipping per seller order, so lines from
+     * the same seller can end up a little cheaper than quoted, never dearer.
+     *
+     * The delivery-day ranges are for the slowest line, since the whole
+     * order has arrived only once that one has.
      *
      * Null when any line can't be quoted (not connected, unsynced SKU,
      * not deliverable, API failure), so checkout falls back to its flat
      * rate rather than blocking the sale.
      *
      * @param  array<int, array{product_id: ?string, vendor_sku: ?string, quantity: int}>  $items
+     * @return array{standard: float, express: float, standard_days: ?array{0: int, 1: int}, express_days: ?array{0: int, 1: int}}|null
      */
-    public function quoteFreight(array $items, string $destinationCountryCode = 'US'): ?float
+    public function quoteFreight(array $items, string $destinationCountryCode = 'US'): ?array
     {
         if ($items === []) {
             return null;
@@ -467,7 +476,8 @@ class AliExpressService
             return null;
         }
 
-        $total = 0.0;
+        $standard = [];
+        $express = [];
 
         foreach ($items as $item) {
             if (blank($item['product_id'] ?? null) || blank($item['vendor_sku'] ?? null)) {
@@ -476,30 +486,53 @@ class AliExpressService
                 return null;
             }
 
-            $option = $this->deliveryOption((string) $item['product_id'], (string) $item['vendor_sku'], (int) $item['quantity'], $destinationCountryCode);
+            $lookup = $this->freightLookup((string) $item['product_id'], (string) $item['vendor_sku'], (int) $item['quantity'], $destinationCountryCode);
 
-            if ($option === null) {
+            if ($lookup['option'] === null) {
                 return null;
             }
 
-            $total += $option['fee'];
+            $standard[] = $lookup['option'];
+            $express[] = $lookup['express'] ?? $lookup['option'];
         }
 
-        return round($total, 2);
+        return [
+            'standard' => round(array_sum(array_column($standard, 'fee')), 2),
+            'express' => round(array_sum(array_column($express, 'fee')), 2),
+            'standard_days' => $this->deliveryDays($standard),
+            'express_days' => $this->deliveryDays($express),
+        ];
     }
 
     /**
-     * The delivery option used for one SKU and quantity: the shipping method
-     * set on the gateway settings page when there is one, otherwise the
-     * cheapest offered (the fastest of equally cheap ones). Cached for a
-     * few hours so checkout and the later order placement agree, and so
-     * repeated checkout page loads don't each call AliExpress.
-     *
-     * @return array{code: string, fee: float, company: ?string, max_days: ?int}|null
+     * @param  array<int, array{min_days: ?int, max_days: ?int}>  $options
+     * @return array{0: int, 1: int}|null
      */
-    private function deliveryOption(string $productId, string $skuId, int $quantity, string $countryCode): ?array
+    private function deliveryDays(array $options): ?array
     {
-        return $this->freightLookup($productId, $skuId, $quantity, $countryCode)['option'];
+        $maxDays = array_filter(array_column($options, 'max_days'), fn ($days) => $days !== null);
+
+        if (count($maxDays) !== count($options)) {
+            return null;
+        }
+
+        $minDays = array_filter(array_column($options, 'min_days'), fn ($days) => $days !== null);
+        $max = max($maxDays);
+
+        return [min($minDays !== [] ? max($minDays) : $max, $max), $max];
+    }
+
+    /**
+     * The delivery option used for one SKU and quantity — see
+     * freightLookup() for how standard and express are chosen.
+     *
+     * @return array{code: string, fee: float, company: ?string, min_days: ?int, max_days: ?int}|null
+     */
+    private function deliveryOption(string $productId, string $skuId, int $quantity, string $countryCode, bool $express = false): ?array
+    {
+        $lookup = $this->freightLookup($productId, $skuId, $quantity, $countryCode);
+
+        return $express ? ($lookup['express'] ?? $lookup['option']) : $lookup['option'];
     }
 
     /**
@@ -507,16 +540,23 @@ class AliExpressService
      * message), so a failed quote can be explained instead of silently
      * falling back to the flat rate.
      *
-     * @return array{option: array{code: string, fee: float, company: ?string, max_days: ?int}|null, error: ?string}
+     * `option` is the standard choice: the shipping method set on the
+     * gateway settings page when there is one, otherwise the cheapest
+     * (fastest of equally cheap). `express` is the fastest by maximum
+     * delivery days (cheapest of equally fast). Cached for a few hours so
+     * checkout and the later order placement agree, and so repeated
+     * checkout page loads don't each call AliExpress.
+     *
+     * @return array{option: array{code: string, fee: float, company: ?string, min_days: ?int, max_days: ?int}|null, express: array{code: string, fee: float, company: ?string, min_days: ?int, max_days: ?int}|null, error: ?string}
      */
     public function freightLookup(string $productId, string $skuId, int $quantity, string $countryCode = 'US'): array
     {
         $preferredCode = $this->logisticsServiceName();
-        $cacheKey = 'aliexpress_freight:'.md5(json_encode([$productId, $skuId, $quantity, $countryCode, $preferredCode]));
+        $cacheKey = 'aliexpress_freight_v2:'.md5(json_encode([$productId, $skuId, $quantity, $countryCode, $preferredCode]));
 
         $cached = Cache::get($cacheKey);
 
-        if (is_array($cached) && array_key_exists('error', $cached)) {
+        if (is_array($cached) && array_key_exists('express', $cached)) {
             return $cached;
         }
 
@@ -537,7 +577,7 @@ class AliExpressService
 
             // Not cached: a connection or auth problem should clear as soon
             // as it's fixed.
-            return ['option' => null, 'error' => $e->getMessage()];
+            return ['option' => null, 'express' => null, 'error' => $e->getMessage()];
         }
 
         $outcome = $result['result'] ?? [];
@@ -549,6 +589,7 @@ class AliExpressService
                     'code' => (string) $option['code'],
                     'fee' => $this->shippingFee($option),
                     'company' => $option['company'] ?? null,
+                    'min_days' => isset($option['min_delivery_days']) ? (int) $option['min_delivery_days'] : null,
                     'max_days' => isset($option['max_delivery_days']) ? (int) $option['max_delivery_days'] : null,
                 ])
                 ->filter(fn ($option) => $option['fee'] !== null)
@@ -569,7 +610,11 @@ class AliExpressService
             Log::warning('AliExpress freight quote unavailable', ['product_id' => $productId, 'sku_id' => $skuId, 'message' => $error]);
         }
 
-        $lookup = ['option' => $chosen, 'error' => $error];
+        $fastest = $options
+            ->sortBy([[fn ($a, $b) => ($a['max_days'] ?? PHP_INT_MAX) <=> ($b['max_days'] ?? PHP_INT_MAX)], ['fee', 'asc']])
+            ->first();
+
+        $lookup = ['option' => $chosen, 'express' => $chosen ? $fastest : null, 'error' => $error];
 
         // A failed lookup is remembered briefly too, so an undeliverable
         // item doesn't cost an API call on every checkout page load.
@@ -632,11 +677,12 @@ class AliExpressService
      * returned `id` is every created order ID, comma-separated.
      *
      * @param  array<int, array{vendor_sku: ?string, quantity: int, product_id?: ?string, label?: ?string}>  $items
-     * @param  array{name: string, address1: string, address2: ?string, city: string, state_code: string, zip: ?string, country_code: string, phone?: ?string}  $shippingAddress
+     * @param  array{name: string, address1: string, address2: ?string, city: string, state_code: string, zip: ?string, country_code: string, phone?: ?string, shipping_method?: ?string}  $shippingAddress
      * @return array{id: string, order_ids: array<int, string>}
      */
     public function createOrder(string $internalReference, array $items, array $shippingAddress): array
     {
+        $isExpress = ($shippingAddress['shipping_method'] ?? 'standard') === 'express';
         $products = [];
         $productItems = [];
 
@@ -668,9 +714,11 @@ class AliExpressService
                 'product_count' => $item['quantity'],
                 'sku_attr' => $sku['sku_attr'],
                 // The same delivery option checkout quoted the customer for
-                // (cached), so what AliExpress bills matches what we charged.
-                'logistics_service_name' => $this->logisticsServiceName()
-                    ?? $this->deliveryOption($productId, (string) $item['vendor_sku'], $item['quantity'], $shippingAddress['country_code'])['code'] ?? null,
+                // (cached): the fastest one for an express order, otherwise
+                // the configured method or the cheapest.
+                'logistics_service_name' => $isExpress
+                    ? $this->deliveryOption($productId, (string) $item['vendor_sku'], $item['quantity'], $shippingAddress['country_code'], express: true)['code'] ?? null
+                    : $this->logisticsServiceName() ?? $this->deliveryOption($productId, (string) $item['vendor_sku'], $item['quantity'], $shippingAddress['country_code'])['code'] ?? null,
             ], fn ($value) => $value !== null);
         }
 

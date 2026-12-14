@@ -396,10 +396,13 @@ class FulfillmentEngine
             'country_code' => $order->shipping_country,
         ];
 
-        // AliExpress's address check wants a phone; the others are sent
-        // the exact shape they always were.
+        // AliExpress's address check wants a phone, and its delivery option
+        // depends on the speed paid for; the others are sent the exact
+        // shape they always were.
         if ($vendor === 'aliexpress') {
             $address['phone'] = $order->phone;
+            // An express order ships with AliExpress's fastest option, as quoted.
+            $address['shipping_method'] = $order->shipping_method;
         }
 
         return $address;
