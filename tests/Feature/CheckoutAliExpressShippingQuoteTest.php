@@ -85,6 +85,7 @@ class CheckoutAliExpressShippingQuoteTest extends TestCase
 
         $this->withCookie('cart_token', 'ae-ship-session')->post(route('checkout.store'), [
             'email' => 'customer@example.com',
+            'phone' => '(555) 010-2030',
             'shipping_name' => 'Jane Doe',
             'shipping_address_line1' => '123 Main St',
             'shipping_city' => 'New York',
@@ -92,6 +93,28 @@ class CheckoutAliExpressShippingQuoteTest extends TestCase
             'shipping_zip' => '10001',
             'shipping_method' => $method,
         ])->assertRedirect();
+    }
+
+    public function test_an_aliexpress_cart_needs_a_phone_number(): void
+    {
+        $this->fakeFreight(['111' => [$this->option('CAINIAO_STANDARD', '6.40', 20)]]);
+        $cart = Cart::create(['session_id' => 'ae-ship-session']);
+        $this->addAliExpressItem($cart, '1005001', '111');
+
+        foreach ([null, '12345'] as $phone) {
+            $this->withCookie('cart_token', 'ae-ship-session')->post(route('checkout.store'), [
+                'email' => 'customer@example.com',
+                'phone' => $phone,
+                'shipping_name' => 'Jane Doe',
+                'shipping_address_line1' => '123 Main St',
+                'shipping_city' => 'New York',
+                'shipping_state' => 'NY',
+                'shipping_zip' => '10001',
+                'shipping_method' => 'standard',
+            ])->assertSessionHasErrors('phone');
+        }
+
+        $this->assertDatabaseCount('orders', 0);
     }
 
     public function test_each_aliexpress_line_is_charged_its_cheapest_live_delivery_option(): void

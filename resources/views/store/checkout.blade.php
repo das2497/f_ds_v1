@@ -1,6 +1,3 @@
-@php
-    $usStates = ['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','DC'];
-@endphp
 <x-checkout-layout title="Checkout" step="shipping" heading="Checkout: shipping details and payment">
 
     @if ($errors->any())
@@ -26,8 +23,8 @@
                             <input type="email" name="email" class="form-control" value="{{ old('email', auth()->user()?->email) }}" placeholder="you@example.com" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small">Phone Number</label>
-                            <input type="tel" name="phone" class="form-control" value="{{ old('phone') }}" placeholder="(555) 123-4567">
+                            <label class="form-label small">Phone Number @unless ($phoneRequired)<span class="text-muted-slate">(optional)</span>@endunless</label>
+                            <input type="tel" name="phone" class="form-control" value="{{ old('phone') }}" placeholder="(555) 123-4567" maxlength="30" autocomplete="tel" @required($phoneRequired)>
                         </div>
                     </div>
                 </div>
@@ -36,8 +33,8 @@
                     <h5 class="mb-3"><i class="bi bi-geo-alt me-2 text-accent"></i>Shipping Address</h5>
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label class="form-label small">Full Name</label>
-                            <input type="text" name="shipping_name" class="form-control" value="{{ old('shipping_name', auth()->user()?->name) }}" placeholder="John Carter" required>
+                            <label class="form-label small">Full Name <span class="text-muted-slate">(first and last)</span></label>
+                            <input type="text" name="shipping_name" class="form-control" value="{{ old('shipping_name', auth()->user()?->name) }}" placeholder="John Carter" maxlength="255" autocomplete="name" pattern=".*\S\s+\S.*" title="Please enter both a first and a last name." required>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small">Country</label>
@@ -59,7 +56,7 @@
                             <label class="form-label small">State</label>
                             <select name="shipping_state" class="form-select" required>
                                 <option value="" disabled selected>Select state</option>
-                                @foreach ($usStates as $state)
+                                @foreach (\App\Models\Order::US_STATES as $state)
                                     <option value="{{ $state }}" @selected(old('shipping_state') === $state)>{{ $state }}</option>
                                 @endforeach
                             </select>

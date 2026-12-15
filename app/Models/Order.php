@@ -22,6 +22,12 @@ use Illuminate\Http\Request;
 ])]
 class Order extends Model
 {
+    public const US_STATES = [
+        'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY',
+        'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND',
+        'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -89,6 +95,19 @@ class Order extends Model
             && $this->release_at
             && $this->release_at->isFuture()
             && ! $this->vendorOrders()->where('status', 'submitted')->exists();
+    }
+
+    /**
+     * Only while something is still to be sent: a vendor that already has
+     * the order won't see a change made here. A "submitted" vendor order
+     * with no vendor ID can be resubmitted, so it counts as unsent.
+     */
+    public function canEditShippingDetails(): bool
+    {
+        return $this->status === 'paid'
+            && ($this->vendorOrders->isEmpty() || $this->vendorOrders->contains(
+                fn ($vo) => $vo->status !== 'submitted' || blank($vo->vendor_external_order_id)
+            ));
     }
 
     public function totalSupplierCost(): float

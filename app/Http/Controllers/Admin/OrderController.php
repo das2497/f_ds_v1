@@ -6,10 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Order;
 use App\Models\VendorOrder;
+use App\Rules\FullName;
+use App\Rules\UsPhoneNumber;
 use App\Services\Fulfillment\FulfillmentEngine;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class OrderController extends Controller
@@ -51,6 +54,39 @@ class OrderController extends Controller
         AuditLog::record('Order Note Added', "Order #{$order->order_number}");
 
         return back()->with('status', 'Note added.');
+    }
+
+    /**
+     * Corrects the recipient details a vendor rejected, so the order can be
+     * retried. Totals are left alone: the customer has already paid them.
+     */
+    public function updateShipping(Request $request, Order $order): RedirectResponse
+    {
+        if (! $order->canEditShippingDetails()) {
+            return back()->with('error', 'The shipping details of this order can no longer be changed.');
+        }
+
+        $needsPhone = $order->items()->where('source_vendor', 'aliexpress')->exists();
+
+        $validated = $request->validateWithBag('shipping', [
+            'shipping_name' => ['required', 'string', 'max:255', new FullName],
+            'phone' => $needsPhone
+                ? ['required', 'string', 'max:30', new UsPhoneNumber]
+                : ['nullable', 'string', 'max:30'],
+            'shipping_address_line1' => ['required', 'string', 'min:5', 'max:255'],
+            'shipping_address_line2' => ['nullable', 'string', 'max:255'],
+            'shipping_city' => ['required', 'string', 'max:100'],
+            'shipping_state' => ['required', Rule::in(Order::US_STATES)],
+            'shipping_zip' => ['required', 'string', 'max:10'],
+        ]);
+
+        $order->update($validated);
+
+        AuditLog::record('Order Shipping Details Updated', "Order #{$order->order_number}");
+
+        return back()->with('status', $order->vendorOrders->contains('status', 'failed')
+            ? 'Shipping details saved — click Force Retry to send the order again.'
+            : 'Shipping details saved.');
     }
 
     public function retryVendorOrder(VendorOrder $vendorOrder, FulfillmentEngine $engine): RedirectResponse

@@ -130,4 +130,25 @@ class CheckoutStoreTest extends TestCase
         $this->assertSame(0, Order::count());
         $this->assertNotNull($cart);
     }
+
+    /**
+     * AliExpress rejects a one-word recipient name after the customer has
+     * already paid.
+     */
+    public function test_a_name_without_a_last_name_is_rejected(): void
+    {
+        Cart::create(['session_id' => 'one-name-session']);
+
+        $this->withCookie('cart_token', 'one-name-session')->post(route('checkout.store'), [
+            'email' => 'customer@example.com',
+            'shipping_name' => 'John',
+            'shipping_address_line1' => '123 Main St',
+            'shipping_city' => 'New York',
+            'shipping_state' => 'NY',
+            'shipping_zip' => '10001',
+            'shipping_method' => 'standard',
+        ])->assertSessionHasErrors('shipping_name')->assertSessionDoesntHaveErrors('phone');
+
+        $this->assertSame(0, Order::count());
+    }
 }

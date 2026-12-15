@@ -277,7 +277,14 @@
 
         <div class="col-lg-4">
             <div class="table-admin p-4 mb-3">
-                <h6 class="mb-3">Customer</h6>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="mb-0">Customer</h6>
+                    @if ($order->canEditShippingDetails())
+                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-bs-toggle="modal" data-bs-target="#editShippingModal">
+                            <i class="bi bi-pencil"></i> Edit
+                        </button>
+                    @endif
+                </div>
                 <div class="small">
                     <div class="fw-semibold">{{ $order->shipping_name }}</div>
                     <div class="text-muted-slate"><a href="mailto:{{ $order->email }}" class="text-muted-slate">{{ $order->email }}</a></div>
@@ -332,6 +339,83 @@
             </div>
         </div>
     </div>
+
+    @if ($order->canEditShippingDetails())
+        @php
+            $shippingErrors = $errors->getBag('shipping');
+            $phoneRequired = $order->items->contains('source_vendor', 'aliexpress');
+        @endphp
+        <div class="modal fade" id="editShippingModal" tabindex="-1" aria-labelledby="editShippingTitle" aria-hidden="true">
+            <div class="modal-dialog">
+                <form class="modal-content" method="POST" action="{{ route('admin.orders.shipping.update', $order) }}">
+                    @csrf
+                    @method('PUT')
+                    <div class="modal-header">
+                        <h6 class="modal-title" id="editShippingTitle">Edit Shipping Details</h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if ($shippingErrors->any())
+                            <div class="alert alert-danger small">
+                                <ul class="mb-0">
+                                    @foreach ($shippingErrors->all() as $message)
+                                        <li>{{ $message }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+                        @if ($order->vendorOrders->contains('status', 'submitted'))
+                            <div class="alert alert-warning small">Part of this order was already sent to a vendor. Changes here don't reach that vendor.</div>
+                        @endif
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small" for="edit-shipping-name">Full Name (first and last)</label>
+                                <input type="text" id="edit-shipping-name" name="shipping_name" class="form-control" value="{{ old('shipping_name', $order->shipping_name) }}" maxlength="255" pattern=".*\S\s+\S.*" title="Please enter both a first and a last name." required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small" for="edit-phone">Phone @unless ($phoneRequired)(optional)@endunless</label>
+                                <input type="tel" id="edit-phone" name="phone" class="form-control" value="{{ old('phone', $order->phone) }}" maxlength="30" @required($phoneRequired)>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small" for="edit-line1">Address Line 1</label>
+                                <input type="text" id="edit-line1" name="shipping_address_line1" class="form-control" value="{{ old('shipping_address_line1', $order->shipping_address_line1) }}" minlength="5" maxlength="255" required>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small" for="edit-line2">Address Line 2 (optional)</label>
+                                <input type="text" id="edit-line2" name="shipping_address_line2" class="form-control" value="{{ old('shipping_address_line2', $order->shipping_address_line2) }}" maxlength="255">
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small" for="edit-city">City</label>
+                                <input type="text" id="edit-city" name="shipping_city" class="form-control" value="{{ old('shipping_city', $order->shipping_city) }}" maxlength="100" required>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small" for="edit-state">State</label>
+                                <select id="edit-state" name="shipping_state" class="form-select" required>
+                                    @foreach (\App\Models\Order::US_STATES as $state)
+                                        <option value="{{ $state }}" @selected(old('shipping_state', $order->shipping_state) === $state)>{{ $state }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small" for="edit-zip">ZIP Code</label>
+                                <input type="text" id="edit-zip" name="shipping_zip" class="form-control" value="{{ old('shipping_zip', $order->shipping_zip) }}" maxlength="10" required>
+                            </div>
+                        </div>
+                        <div class="small text-muted-slate mt-3">Shipping and tax already paid are not recalculated.</div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-accent btn-sm">Save</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        @if ($shippingErrors->any())
+            <script>
+                window.addEventListener('load', () => bootstrap.Modal.getOrCreateInstance(document.getElementById('editShippingModal')).show());
+            </script>
+        @endif
+    @endif
 
     <script>
         (function () {

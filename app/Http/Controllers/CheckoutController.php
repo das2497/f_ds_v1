@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Mail\OrderConfirmedMail;
 use App\Models\Cart;
 use App\Models\Order;
+use App\Rules\FullName;
+use App\Rules\UsPhoneNumber;
 use App\Services\Analytics\AttributionService;
 use App\Services\Analytics\EventTracker;
 use App\Services\Cart\CartResolver;
@@ -46,7 +48,16 @@ class CheckoutController extends Controller
             'subtotal' => $subtotal,
             'shippingRates' => $this->shippingTax->shippingRates($cart),
             'stripeConfigured' => $this->stripe->configured(),
+            'phoneRequired' => $this->requiresPhone($cart),
         ]);
+    }
+
+    /**
+     * AliExpress won't accept an order without the recipient's phone.
+     */
+    private function requiresPhone(Cart $cart): bool
+    {
+        return $cart->items->contains(fn ($item) => $item->variant->product->source_vendor === 'aliexpress');
     }
 
     /**
@@ -66,10 +77,15 @@ class CheckoutController extends Controller
 
     public function store(Request $request): View|RedirectResponse
     {
+        $cart = $this->cartResolver->resolve($request);
+        $cart->load('items.variant.product.vendorProductCandidate');
+
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:30'],
-            'shipping_name' => ['required', 'string', 'max:255'],
+            'phone' => $this->requiresPhone($cart)
+                ? ['required', 'string', 'max:30', new UsPhoneNumber]
+                : ['nullable', 'string', 'max:30'],
+            'shipping_name' => ['required', 'string', 'max:255', new FullName],
             // CJ rejects an order whose street address is under 5 characters
             // (code 1603000, "Please enter 5-255 characters") — caught here so
             // the customer fixes it, instead of a paid order failing at CJ.
@@ -80,9 +96,6 @@ class CheckoutController extends Controller
             'shipping_zip' => ['required', 'string', 'max:10'],
             'shipping_method' => ['required', 'in:standard,express'],
         ]);
-
-        $cart = $this->cartResolver->resolve($request);
-        $cart->load('items.variant.product.vendorProductCandidate');
 
         if ($cart->items->isEmpty()) {
             return redirect()->route('cart.index')->with('error', 'Your cart is empty.');
