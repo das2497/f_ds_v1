@@ -14,6 +14,7 @@ use App\Services\GoogleSheets\ProductSheetImportStatus;
 use App\Services\Html\DescriptionSanitizer;
 use App\Services\Images\ImageOptimizer;
 use App\Services\Vendor\PrintfulService;
+use App\Services\Vendor\ProductStockMonitor;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,6 +48,14 @@ class ProductController extends Controller
         'no_variants' => 'No active variants',
     ];
 
+    public const STOCK = [
+        'auto' => 'Auto-deactivated (all)',
+        'out_of_stock' => 'Auto: out of stock',
+        'not_available' => 'Auto: not available',
+        'api_error' => 'Auto: API error',
+        'ready' => 'Ready to activate',
+    ];
+
     /** label, column, direction */
     public const SORTS = [
         'newest' => ['Newest first', 'created_at', 'desc'],
@@ -68,6 +77,7 @@ class ProductController extends Controller
     public function __construct(
         private readonly PrintfulService $printful,
         private readonly ImageOptimizer $imageOptimizer,
+        private readonly ProductStockMonitor $stockMonitor,
     ) {}
 
     public function index(Request $request): View|RedirectResponse
@@ -84,6 +94,7 @@ class ProductController extends Controller
             'category' => $pick('category', $categories->all()),
             'price' => $pick('price', self::PRICES),
             'issue' => $pick('issue', self::ISSUES),
+            'stock' => $pick('stock', self::STOCK),
         ];
         $sort = $pick('sort', self::SORTS, 'newest');
         $perPage = in_array($request->integer('per_page'), self::PER_PAGE, true) ? $request->integer('per_page') : self::PER_PAGE[0];
@@ -101,6 +112,7 @@ class ProductController extends Controller
         [, $column, $direction] = self::SORTS[$sort];
         $products = $matching
             ->withCount('variants')
+            ->withSum(['variants as stock_total' => fn (Builder $variant) => $variant->where('is_active', true)], 'stock_quantity')
             ->when($filters['status'], fn (Builder $query, string $status) => $query->where('is_active', $status === 'active'))
             ->orderBy($column, $direction)
             ->orderByDesc('id')
@@ -114,7 +126,20 @@ class ProductController extends Controller
 
         $sheetImport = app(ProductSheetImportStatus::class)->current();
 
-        return view('admin.products.index', compact('products', 'filters', 'categories', 'sort', 'perPage', 'statusCounts', 'sheetImport'));
+        $autoDeactivate = ProductStockMonitor::enabled();
+        $stockOutages = array_filter(array_map(
+            fn (string $vendor) => $this->stockMonitor->outage($vendor),
+            array_combine(array_keys(ProductStockMonitor::VENDORS), array_keys(ProductStockMonitor::VENDORS)),
+        ));
+        $readyIds = Product::readyToReactivate()->pluck('id');
+        $autoDeactivatedCounts = Product::where('is_active', false)
+            ->whereNotNull('auto_deactivated_reason')
+            ->whereNotIn('id', $readyIds)
+            ->selectRaw('auto_deactivated_reason, count(*) as total')
+            ->groupBy('auto_deactivated_reason')
+            ->pluck('total', 'auto_deactivated_reason');
+
+        return view('admin.products.index', compact('products', 'filters', 'categories', 'sort', 'perPage', 'statusCounts', 'sheetImport', 'autoDeactivate', 'stockOutages', 'readyIds', 'autoDeactivatedCounts'));
     }
 
     /**
@@ -138,6 +163,15 @@ class ProductController extends Controller
             $query->when($min !== null, fn (Builder $q) => $q->where('price', '>=', $min))
                 ->when($max !== null, fn (Builder $q) => $q->where('price', '<', $max));
         }
+
+        match ($filters['stock']) {
+            null => null,
+            'auto' => $query->whereNotNull('auto_deactivated_reason'),
+            'ready' => $query->readyToReactivate(),
+            // Recovered products are listed under "Ready to activate" only.
+            default => $query->where('auto_deactivated_reason', $filters['stock'])
+                ->whereNotIn('id', Product::readyToReactivate()->pluck('id')),
+        };
 
         match ($filters['issue']) {
             'no_category' => $query->whereNull('category_id'),
@@ -501,6 +535,10 @@ class ProductController extends Controller
             return back()->withErrors(['is_active' => $blocker]);
         }
 
+        if (! $product->is_active && ($blocker = $this->stockMonitor->activationBlocker($product))) {
+            return back()->withErrors(['is_active' => $blocker]);
+        }
+
         $product->update(['is_active' => ! $product->is_active]);
 
         AuditLog::record(
@@ -509,6 +547,48 @@ class ProductController extends Controller
         );
 
         return back()->with('status', "\"{$product->title}\" is now ".($product->is_active ? 'active.' : 'inactive.'));
+    }
+
+    /**
+     * Activates the ticked products, under the same rules as activating
+     * them one at a time.
+     */
+    public function bulkActivate(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'max:'.max(self::PER_PAGE)],
+            'ids.*' => ['integer'],
+        ], ['ids.required' => 'Select at least one product to activate.']);
+
+        $activated = [];
+        $blockers = [];
+
+        foreach (Product::whereIn('id', $validated['ids'])->where('is_active', false)->get() as $product) {
+            $blocker = $product->hasActiveVariant()
+                ? $this->unsellableMessage($product) ?? $this->stockMonitor->activationBlocker($product)
+                : "\"{$product->title}\" has no active variants yet.";
+
+            if ($blocker) {
+                $blockers[] = $blocker;
+
+                continue;
+            }
+
+            $product->update(['is_active' => true]);
+            $activated[] = $product->id;
+        }
+
+        if ($activated !== []) {
+            AuditLog::record('Product Activated', count($activated).' activated in bulk: #'.implode(', #', $activated));
+        }
+
+        $redirect = back()->with('status', count($activated).' '.Str::plural('product', count($activated)).' activated.');
+
+        if ($blockers !== []) {
+            $redirect->withErrors(['is_active' => count($blockers).' kept inactive. '.implode(' ', array_slice($blockers, 0, 5)).(count($blockers) > 5 ? ' …' : '')]);
+        }
+
+        return $redirect;
     }
 
     public function destroy(Product $product): RedirectResponse
@@ -704,6 +784,7 @@ class ProductController extends Controller
             'existing_variants.*.price' => ['nullable', 'numeric', 'min:0'],
             'existing_variants.*.weight_lb' => ['nullable', 'numeric', 'min:0'],
             'existing_variants.*.stock_status' => ['nullable', 'in:in_stock,out_of_stock'],
+            'existing_variants.*.stock_quantity' => ['nullable', 'integer', 'min:0', 'max:4000000000'],
             'existing_variants.*.is_active' => ['nullable', 'boolean'],
             'existing_variants.*.image' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'existing_variants.*.vendor_image' => ['nullable', 'string'],
@@ -731,6 +812,8 @@ class ProductController extends Controller
         }
 
         $oldPrice = (float) $product->price;
+        $wasActive = $product->is_active;
+        $autoDeactivation = $product->only(['auto_deactivated_reason', 'auto_deactivated_at']);
 
         $videoPath = $product->video_path;
         if ($request->hasFile('video')) {
@@ -765,6 +848,12 @@ class ProductController extends Controller
                     continue;
                 }
 
+                // Counted by hand only when there is no source to ask.
+                $stockQuantity = isset(ProductStockMonitor::VENDORS[$product->source_vendor])
+                    ? $variant->stock_quantity
+                    : ($data['stock_quantity'] ?? null);
+                $soldOutByHand = $stockQuantity !== null && (int) $stockQuantity === 0 && ! isset(ProductStockMonitor::VENDORS[$product->source_vendor]);
+
                 $variant->update([
                     'option_label' => $data['option_label'],
                     'color' => $data['color'] ?? null,
@@ -778,7 +867,8 @@ class ProductController extends Controller
                     // but an uploaded file always wins over either — see
                     // resolveVariantImage().
                     'image' => $this->resolveVariantImage($request, "existing_variants.{$variantId}.image", $data['vendor_image'] ?? $variant->image),
-                    'stock_status' => $data['stock_status'] ?? $variant->stock_status,
+                    'stock_status' => $soldOutByHand ? 'out_of_stock' : ($data['stock_status'] ?? $variant->stock_status),
+                    'stock_quantity' => $stockQuantity,
                     'is_active' => ! empty($data['is_active']),
                 ]);
             }
@@ -813,6 +903,12 @@ class ProductController extends Controller
 
         if ($warning = $this->deactivateIfUnsellable($product->refresh())) {
             return back()->with('status', 'Product updated.')->withErrors(['is_active' => $warning]);
+        }
+
+        if (! $wasActive && $product->is_active && ($blocker = $this->stockMonitor->activationBlocker($product))) {
+            $product->update(['is_active' => false] + $autoDeactivation);
+
+            return back()->with('status', 'Product updated.')->withErrors(['is_active' => $blocker]);
         }
 
         return back()->with('status', 'Product updated.');

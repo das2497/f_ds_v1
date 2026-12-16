@@ -1,5 +1,7 @@
 @php
     $subcategories = $categories->firstWhere('id', $product->category_id)?->subcategories ?? collect();
+    $isStockChecked = isset(\App\Services\Vendor\ProductStockMonitor::VENDORS[$product->source_vendor]);
+    $isReadyToReactivate = $product->isReadyToReactivate();
 @endphp
 <x-admin-layout title="Edit Product">
     <div class="d-flex align-items-center gap-2 mb-3">
@@ -23,6 +25,25 @@
                     <li>{{ $message }}</li>
                 @endforeach
             </ul>
+        </div>
+    @endif
+
+    @if ($isStockChecked && $product->variants->isNotEmpty())
+        <div class="alert {{ $isReadyToReactivate ? 'alert-success' : ($product->stock_check_error ? 'alert-danger' : ($product->auto_deactivated_reason || $product->source_missing_since ? 'alert-warning' : 'alert-light border')) }} d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="small">
+                @if ($isReadyToReactivate)
+                    <div class="fw-semibold">Available again — you can activate this product.</div>
+                @elseif (! $product->is_active && $product->auto_deactivated_reason)
+                    <div class="fw-semibold">Deactivated automatically {{ $product->auto_deactivated_at?->diffForHumans() }}: {{ \App\Services\Vendor\ProductStockMonitor::REASONS[$product->auto_deactivated_reason] }}</div>
+                @elseif ($product->source_missing_since)
+                    <div class="fw-semibold">The source no longer lists this product (since {{ $product->source_missing_since->diffForHumans() }}).</div>
+                @endif
+                @if ($product->stock_check_error)
+                    <div>{{ $product->stock_check_error }}</div>
+                @endif
+                <div>Stock last checked: {{ $product->stock_checked_at?->diffForHumans() ?? 'never' }}</div>
+            </div>
+            <button type="submit" form="checkStockForm" class="btn btn-sm btn-secondary">{{ $product->stock_checked_at || $product->stock_check_error ? 'Check again' : 'Check stock now' }}</button>
         </div>
     @endif
 
@@ -115,6 +136,13 @@
                                                 <option value="in_stock" @selected($variant->stock_status === 'in_stock')>In stock</option>
                                                 <option value="out_of_stock" @selected($variant->stock_status === 'out_of_stock')>Out of stock</option>
                                             </select>
+                                            @if ($isStockChecked)
+                                                @if ($variant->stock_quantity !== null)
+                                                    <div class="small text-muted-slate mt-1">{{ number_format($variant->stock_quantity) }} available</div>
+                                                @endif
+                                            @else
+                                                <input type="number" min="0" step="1" name="existing_variants[{{ $variant->id }}][stock_quantity]" class="form-control form-control-sm mt-1" value="{{ $variant->stock_quantity }}" placeholder="Quantity" aria-label="Stock quantity" style="width:110px">
+                                            @endif
                                         </td>
                                         <td>
                                             <img src="{{ $variant->image ?? 'https://placehold.co/48x48/F8FAFC/64748B?text=No+Image' }}" class="js-variant-thumb" style="width:44px;height:44px;object-fit:cover;border-radius:6px">
@@ -716,6 +744,11 @@
             });
         })();
     </script>
+    @if ($isStockChecked)
+        <form id="checkStockForm" action="{{ route('admin.products.check-stock', $product) }}" method="POST">
+            @csrf
+        </form>
+    @endif
     @if ($product->source_vendor === 'aliexpress')
         <form id="aliexpressSyncForm" action="{{ route('admin.products.aliexpress-sync', $product) }}" method="POST">
             @csrf

@@ -108,7 +108,7 @@ class AliExpressService
      * Product details as the US storefront would buy it, with every SKU
      * flattened to the fields this app stores.
      *
-     * @return array{product_id: string, title: ?string, skus: array<int, array{sku_id: string, sku_attr: string, price: ?float, stock: int, values: array<int, string>, image: ?string}>}
+     * @return array{product_id: string, title: ?string, on_sale: bool, skus: array<int, array{sku_id: string, sku_attr: string, price: ?float, stock: int, values: array<int, string>, image: ?string}>}
      */
     public function getProduct(string $productId): array
     {
@@ -122,6 +122,10 @@ class AliExpressService
         $product = $result['result'] ?? null;
 
         if (! is_array($product)) {
+            if (self::saysProductMissing($result['rsp_msg'] ?? null)) {
+                throw VendorApiException::productMissing('AliExpress', $result['rsp_msg']);
+            }
+
             throw VendorApiException::requestRejected('AliExpress', $result['rsp_msg'] ?? 'product not found', $result['rsp_code'] ?? null);
         }
 
@@ -158,8 +162,15 @@ class AliExpressService
         return [
             'product_id' => $productId,
             'title' => $product['ae_item_base_info_dto']['subject'] ?? null,
+            'on_sale' => in_array(strtolower((string) ($product['ae_item_base_info_dto']['product_status_type'] ?? 'onselling')), ['', 'onselling'], true),
             'skus' => $skus,
         ];
+    }
+
+    private static function saysProductMissing(mixed $message): bool
+    {
+        return is_string($message)
+            && preg_match('/(product|item).*(not found|not exist|does ?n.t exist|offline|off.?shelf|not on sale|removed|deleted)/i', $message) === 1;
     }
 
     /**
@@ -206,7 +217,13 @@ class AliExpressService
             throw new VendorApiException('This product has no AliExpress item link (…/item/{id}.html) to sync from.');
         }
 
-        $skus = collect($this->getProduct($productId)['skus']);
+        $listing = $this->getProduct($productId);
+
+        if (! $listing['on_sale'] || $listing['skus'] === []) {
+            throw VendorApiException::productMissing('AliExpress');
+        }
+
+        $skus = collect($listing['skus']);
         $marginPercent = PricingSettingsController::profitMarginPercent();
         $distinguishing = $this->distinguishingOptionNames($skus->all());
         $summary = [
@@ -231,6 +248,7 @@ class AliExpressService
             $updates = [
                 'vendor_sku' => $sku['sku_id'],
                 'stock_status' => $sku['stock'] > 0 ? 'in_stock' : 'out_of_stock',
+                'stock_quantity' => max(0, $sku['stock']),
             ];
 
             if ($sku['price'] !== null) {
@@ -882,7 +900,18 @@ class AliExpressService
         if (isset($json['error_response'])) {
             $error = $json['error_response'];
 
-            throw VendorApiException::requestRejected('AliExpress', $error['sub_msg'] ?? $error['msg'] ?? 'unknown error', $error['sub_code'] ?? $error['code'] ?? null);
+            $code = (string) ($error['sub_code'] ?? $error['code'] ?? '');
+            $message = $error['sub_msg'] ?? $error['msg'] ?? 'unknown error';
+
+            if (self::saysProductMissing($message)) {
+                throw VendorApiException::productMissing('AliExpress', $message);
+            }
+
+            $exception = VendorApiException::requestRejected('AliExpress', $message, $code !== '' ? $code : null);
+            // Token, signature, permission and call-limit errors.
+            $exception->sourceWide = preg_match('/token|sign|permission|limit|app.?key|session|^isp\./i', $code) === 1;
+
+            throw $exception;
         }
 
         $body = $json[str_replace('.', '_', $method).'_response'] ?? null;
@@ -948,11 +977,11 @@ class AliExpressService
         $token = $this->storedToken();
 
         if (blank($token['access_token'] ?? null)) {
-            throw new VendorApiException('AliExpress is not connected yet — click "Connect AliExpress" on the Gateway Settings page.');
+            throw VendorApiException::sourceUnavailable('AliExpress is not connected yet — click "Connect AliExpress" on the Gateway Settings page.');
         }
 
         if ($this->refreshWindowExpired($token)) {
-            throw new VendorApiException('The AliExpress connection has expired — click "Connect AliExpress" on the Gateway Settings page to sign in again.');
+            throw VendorApiException::sourceUnavailable('The AliExpress connection has expired — click "Connect AliExpress" on the Gateway Settings page to sign in again.');
         }
 
         $expiresAt = $this->millisToDate($token['expire_time'] ?? null);

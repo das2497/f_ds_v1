@@ -21,6 +21,11 @@ class ProductVariantSheetObserver
 
     public function updated(ProductVariant $variant): void
     {
+        // The quantity isn't in the sheet and changes almost daily.
+        if (array_diff(array_keys($variant->getChanges()), ['stock_quantity', 'updated_at']) === []) {
+            return;
+        }
+
         $this->push($variant);
     }
 

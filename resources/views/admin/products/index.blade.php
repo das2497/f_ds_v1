@@ -14,6 +14,7 @@
         'category' => $filters['category'] ? $categories[$filters['category']] : null,
         'price' => $filters['price'] ? 'Price: '.ProductList::PRICES[$filters['price']][0] : null,
         'issue' => $filters['issue'] ? ProductList::ISSUES[$filters['issue']] : null,
+        'stock' => $filters['stock'] ? ProductList::STOCK[$filters['stock']] : null,
     ]);
 @endphp
 <x-admin-layout title="Products">
@@ -23,13 +24,16 @@
         .pl-tab:hover { color: var(--color-text); }
         .pl-tab.active { color: var(--color-accent); border-bottom-color: var(--color-accent); }
         .pl-tab__count { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: var(--color-surface); border: 1px solid var(--color-border); }
-        .pl-filters { display: grid; grid-template-columns: minmax(220px, 1fr) repeat(5, minmax(0, auto)); gap: .5rem; }
+        .pl-filters { display: grid; grid-template-columns: minmax(220px, 1fr) repeat(6, minmax(0, auto)); gap: .5rem; }
         .pl-chip { background: var(--color-surface); }
         .pl-actions .btn { display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .85rem; font-size: .85rem; white-space: nowrap; }
         .pl-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; min-height: 31px; margin-bottom: .75rem; }
         .pl-check, #plSelectAll { border-color: var(--color-text-muted); }
         .pl-table { --bs-table-bg: transparent; }
+        .pl-row--error { --bs-table-bg: rgba(220, 38, 38, .12); box-shadow: inset 4px 0 0 #DC2626; }
+        .pl-row--ready { --bs-table-bg: rgba(22, 163, 74, .12); box-shadow: inset 4px 0 0 #16A34A; }
         .pl-row:has(.pl-check:checked) { --bs-table-bg: rgba(37, 99, 235, .08); }
+        .pl-stock-note { max-width: 260px; font-size: .75rem; overflow-wrap: anywhere; }
         .pl-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         @media (max-width: 1199.98px) {
             .pl-filters { grid-template-columns: 1fr 1fr; }
@@ -56,6 +60,31 @@
     @error('is_active')
         <div class="alert alert-danger">{{ $message }}</div>
     @enderror
+    @error('stock_check')
+        <div class="alert alert-warning">{{ $message }}</div>
+    @enderror
+    @foreach ($stockOutages as $vendor => $outage)
+        @php $outageEndsAt = $outage['since']->copy()->addHours(\App\Services\Vendor\ProductStockMonitor::OUTAGE_GRACE_HOURS); @endphp
+        <div class="alert alert-danger">
+            <div class="fw-semibold"><i class="bi bi-exclamation-octagon-fill me-1"></i> {{ ProductList::ORIGINS[$vendor] }} can't be reached — its stock isn't being updated (since {{ $outage['since']->diffForHumans() }}).</div>
+            <div class="small">{{ $outage['message'] }}</div>
+            @if ($autoDeactivate)
+                <div class="small">{{ $outageEndsAt->isFuture() ? 'If this isn\'t fixed, all active '.ProductList::ORIGINS[$vendor].' products will be deactivated '.$outageEndsAt->diffForHumans().'.' : 'This has lasted over 24 hours, so its products have been deactivated.' }}</div>
+            @endif
+        </div>
+    @endforeach
+    @if ($errorCount = $autoDeactivatedCounts['api_error'] ?? 0)
+        <div class="alert alert-danger d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span><i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>{{ $errorCount }}</strong> {{ Str::plural('product', $errorCount) }} deactivated because of an API error.</span>
+            <a href="{{ route('admin.products', ['stock' => 'api_error']) }}" class="btn btn-sm btn-danger">Show</a>
+        </div>
+    @endif
+    @if ($readyIds->isNotEmpty())
+        <div class="alert alert-success d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span><i class="bi bi-check-circle-fill me-1"></i> <strong>{{ $readyIds->count() }}</strong> auto-deactivated {{ Str::plural('product', $readyIds->count()) }} available again — activate when you're ready.</span>
+            <a href="{{ route('admin.products', ['stock' => 'ready']) }}" class="btn btn-sm btn-success">Show</a>
+        </div>
+    @endif
     @if ($sheetImport)
         @php
             $importStatus = app(\App\Services\GoogleSheets\ProductSheetImportStatus::class);
@@ -130,6 +159,18 @@
         </div>
     </div>
 
+    @if ($canDelete)
+        <form action="{{ route('admin.products.auto-deactivate') }}" method="POST" class="card-surface p-3 mb-3 d-flex flex-row align-items-center justify-content-between flex-wrap gap-2">
+            @csrf
+            <input type="hidden" name="enabled" value="{{ $autoDeactivate ? 0 : 1 }}">
+            <div>
+                <div class="fw-semibold small">Auto-deactivate unavailable products: <span class="{{ $autoDeactivate ? 'text-success' : 'text-muted-slate' }}">{{ $autoDeactivate ? 'On' : 'Off' }}</span></div>
+                <div class="small text-muted-slate">Printful, CJ and AliExpress products are checked about once a day. When this is on, ones that are out of stock, no longer offered or can't be checked are taken off sale. Only you can put them back.</div>
+            </div>
+            <button type="submit" class="btn btn-sm {{ $autoDeactivate ? 'btn-outline-secondary' : 'btn-accent' }}">{{ $autoDeactivate ? 'Turn off' : 'Turn on' }}</button>
+        </form>
+    @endif
+
     <nav class="pl-tabs mb-3" aria-label="Filter by status">
         @foreach (['' => 'All', 'active' => 'Active', 'inactive' => 'Inactive'] as $key => $label)
             <a href="{{ $urlWith(['status' => $key]) }}" class="pl-tab {{ (string) $filters['status'] === $key ? 'active' : '' }}">{{ $label }} <span class="pl-tab__count">{{ number_format($key === '' ? array_sum($statusCounts) : $statusCounts[$key]) }}</span></a>
@@ -171,6 +212,12 @@
                     <option value="{{ $key }}" @selected($filters['issue'] === (string) $key)>{{ $label }}</option>
                 @endforeach
             </select>
+            <select name="stock" class="form-select form-select-sm" aria-label="Stock check" onchange="this.form.submit()">
+                <option value="">Any stock check</option>
+                @foreach (ProductList::STOCK as $key => $label)
+                    <option value="{{ $key }}" @selected($filters['stock'] === (string) $key)>{{ $label }}</option>
+                @endforeach
+            </select>
             <select name="sort" class="form-select form-select-sm" aria-label="Sort by" onchange="this.form.submit()">
                 @foreach (ProductList::SORTS as $key => [$label])
                     <option value="{{ $key }}" @selected($sort === $key)>{{ $label }}</option>
@@ -196,6 +243,7 @@
                 </div>
                 <div class="d-none align-items-center gap-2" id="plBulkActions">
                     <span class="small fw-semibold" aria-live="polite"><span data-pl-count>0</span> selected</span>
+                    <button type="submit" form="plActivateForm" class="btn btn-sm btn-success"><i class="bi bi-play-circle"></i> Activate selected</button>
                     <button type="button" class="btn btn-sm btn-danger" data-bs-toggle="modal" data-bs-target="#plBulkModal"><i class="bi bi-trash3"></i> Delete selected</button>
                 </div>
             </div>
@@ -230,7 +278,12 @@
             </thead>
             <tbody>
                 @forelse ($products as $product)
-                    <tr class="pl-row">
+                    @php
+                        $isReady = $readyIds->contains($product->id);
+                        $autoReason = $product->is_active ? null : $product->auto_deactivated_reason;
+                        $isChecked = isset(\App\Services\Vendor\ProductStockMonitor::VENDORS[$product->source_vendor]);
+                    @endphp
+                    <tr class="pl-row {{ $isReady ? 'pl-row--ready' : ($autoReason === 'api_error' ? 'pl-row--error' : '') }}">
                         <td>
                             <div class="d-flex align-items-center gap-2">
                                 @if ($canDelete)
@@ -242,7 +295,11 @@
                                 <span class="pl-title" title="{{ $product->title }}">{{ $product->title }}</span>
                             </div>
                         </td>
-                        <td>{{ $product->variants_count }} <span class="d-md-none small text-muted-slate">{{ Str::plural('variant', $product->variants_count) }}</span></td>
+                        <td>{{ $product->variants_count }} <span class="d-md-none small text-muted-slate">{{ Str::plural('variant', $product->variants_count) }}</span>
+                            @if ($product->stock_total !== null)
+                                <div class="small text-muted-slate text-nowrap" title="Stock of all active variants{{ $product->stock_checked_at ? ', last checked '.$product->stock_checked_at->diffForHumans() : '' }}">{{ number_format($product->stock_total) }} in stock{{ $autoReason === 'api_error' && ! $isReady ? ' (old)' : '' }}</div>
+                            @endif
+                        </td>
                         <td>
                             @if ($product->source_vendor === 'printful')
                                 <span class="badge rounded-pill" style="background:#EDE9FE;color:#6D28D9">Printful</span>
@@ -272,9 +329,32 @@
                             @else
                                 <span class="badge-status-hold">Inactive</span>
                             @endif
+                            @if ($isReady)
+                                <div class="mt-1"><span class="badge rounded-pill" style="background:#DCFCE7;color:#166534"><i class="bi bi-check-circle"></i> {{ $autoReason === 'out_of_stock' ? 'Back in stock' : 'Ready to activate' }}</span></div>
+                            @elseif ($autoReason === 'api_error')
+                                <div class="mt-1"><span class="badge rounded-pill" style="background:#DC2626;color:#fff"><i class="bi bi-exclamation-triangle"></i> Auto: API error</span></div>
+                                <div class="pl-stock-note text-danger mt-1">{{ Str::limit($product->stock_check_error, 140) }}</div>
+                            @elseif ($autoReason === 'out_of_stock')
+                                <div class="mt-1"><span class="badge rounded-pill" style="background:#FEF3C7;color:#92400E">Auto: out of stock</span></div>
+                            @elseif ($autoReason === 'not_available')
+                                <div class="mt-1"><span class="badge rounded-pill" style="background:#E2E8F0;color:#334155">Auto: not available</span></div>
+                            @elseif ($product->source_missing_since)
+                                <div class="mt-1"><span class="badge rounded-pill" style="background:#E2E8F0;color:#334155">Not found at source</span></div>
+                            @elseif ($product->stock_check_error)
+                                <div class="mt-1"><span class="badge rounded-pill" style="background:#FEE2E2;color:#B91C1C" title="{{ $product->stock_check_error }}">Can't check stock</span></div>
+                            @endif
+                            @if ($autoReason && ! $isReady && $product->auto_deactivated_at)
+                                <div class="pl-stock-note text-muted-slate" title="{{ $product->auto_deactivated_at }}">{{ $product->auto_deactivated_at->diffForHumans() }}</div>
+                            @endif
                         </td>
                         <td class="text-end">
                             <div class="table-actions justify-content-end">
+                                @if ($isChecked && ($autoReason || $product->stock_check_error || $product->source_missing_since))
+                                    <form action="{{ route('admin.products.check-stock', $product) }}" method="POST" onsubmit="this.querySelector('button').disabled = true">
+                                        @csrf
+                                        <button type="submit" class="btn-icon" title="Check again"><i class="bi bi-arrow-repeat"></i></button>
+                                    </form>
+                                @endif
                                 <a href="{{ route('admin.products.edit', $product) }}" class="btn-icon btn-icon-accent" title="Edit"><i class="bi bi-pencil"></i></a>
                                 @unless (auth()->user()->hasRole('employee') && ! auth()->user()->hasAnyRole(['admin', 'super-admin']))
                                     <form action="{{ route('admin.products.toggle-status', $product) }}" method="POST">
@@ -326,6 +406,9 @@
     @endif
 
     @if ($canDelete && $products->isNotEmpty())
+        <form action="{{ route('admin.products.bulk-activate') }}" method="POST" id="plActivateForm">
+            @csrf
+        </form>
         <div class="modal fade" id="plBulkModal" tabindex="-1" aria-labelledby="plBulkTitle" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered">
                 <form action="{{ route('admin.products.bulk-destroy') }}" method="POST" class="modal-content" id="plBulkForm">
@@ -365,6 +448,19 @@
                     document.querySelector('[data-pl-active]').textContent = active;
                     document.getElementById('plActiveNotice').classList.toggle('d-none', active === 0);
                 }
+
+                // The checkboxes belong to the delete form, so copy them over.
+                document.getElementById('plActivateForm').addEventListener('submit', function () {
+                    var form = this;
+                    form.querySelectorAll('[name="ids[]"]').forEach(function (el) { el.remove(); });
+                    checks.filter(function (c) { return c.checked; }).forEach(function (c) {
+                        var input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = 'ids[]';
+                        input.value = c.value;
+                        form.appendChild(input);
+                    });
+                });
 
                 all.addEventListener('change', function () {
                     checks.forEach(function (c) { c.checked = all.checked; });

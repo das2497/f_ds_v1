@@ -6,6 +6,7 @@ use App\Exceptions\VendorApiException;
 use App\Models\AppSetting;
 use App\Models\PrintfulAvailability;
 use App\Services\Design\DesignCanvasService;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -154,6 +155,41 @@ class PrintfulService
                 'in_stock' => (bool) ($variant['in_stock'] ?? true),
             ])->values()->all(),
         ];
+    }
+
+    /**
+     * Whether each variant can be produced right now, keyed by vendor SKU.
+     * Printful prints on demand and gives no quantities.
+     *
+     * @return array<string, bool>
+     */
+    public function stockByVendorSku(string $externalId): array
+    {
+        try {
+            $result = $this->client()->get("/products/{$externalId}")->json('result') ?? [];
+        } catch (RequestException $e) {
+            if ($e->response->status() === 404) {
+                throw VendorApiException::productMissing('Printful');
+            }
+
+            throw $e;
+        }
+
+        $variants = collect($result['variants'] ?? []);
+
+        if ($variants->isEmpty() || ($result['product']['is_discontinued'] ?? false)) {
+            throw VendorApiException::productMissing('Printful');
+        }
+
+        return $variants
+            ->mapWithKeys(function (array $variant) {
+                $usStatus = collect($variant['availability_status'] ?? [])->firstWhere('region', 'US')['status'] ?? null;
+
+                return [(string) ($variant['sku'] ?? $variant['id']) => $usStatus !== null
+                    ? in_array($usStatus, ['in_stock', 'stocked_on_demand'], true)
+                    : (bool) ($variant['in_stock'] ?? true)];
+            })
+            ->all();
     }
 
     /**

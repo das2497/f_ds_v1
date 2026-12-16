@@ -192,6 +192,70 @@ class CJService
     }
 
     /**
+     * Current stock per vendor SKU. Unlike getProduct(), a failed or empty
+     * inventory answer is an error here, never "0 in stock", because the
+     * stock check takes products off sale based on it.
+     *
+     * @return array<string, int> vendor SKU => total inventory across warehouses
+     */
+    public function stockByVendorSku(string $pid): array
+    {
+        $variants = collect($this->stockRequest('/product/query', $pid)['variants'] ?? []);
+
+        if ($variants->isEmpty()) {
+            throw VendorApiException::productMissing('CJ Dropshipping');
+        }
+
+        $inventoryByVid = $this->inventoryByVid($this->stockRequest('/product/stock/getInventoryByPid', $pid));
+
+        if ($inventoryByVid === [] && $variants->every(fn ($variant) => ! is_array($variant['inventories'] ?? null))) {
+            throw VendorApiException::requestRejected('CJ Dropshipping', 'no stock information was returned');
+        }
+
+        return $variants
+            ->mapWithKeys(fn ($variant) => [
+                (string) ($variant['variantSku'] ?? $variant['vid'] ?? '') => max(0, $this->variantInventory($variant, $inventoryByVid)),
+            ])
+            ->all();
+    }
+
+    /**
+     * CJ reports most problems in the response body, sometimes with HTTP
+     * 200 and sometimes with an error status.
+     *
+     * @return array<string, mixed>
+     */
+    private function stockRequest(string $path, string $pid): array
+    {
+        try {
+            $body = $this->client()->get($path, ['pid' => $pid])->json();
+        } catch (RequestException $e) {
+            $body = $e->response->json();
+
+            if (! isset($body['code'], $body['message'])) {
+                throw $e;
+            }
+        }
+
+        if (is_array($body['data'] ?? null) && ($body['result'] ?? true) !== false) {
+            return $body['data'];
+        }
+
+        $code = (string) ($body['code'] ?? '');
+        $message = (string) ($body['message'] ?? 'empty response');
+
+        if (preg_match('/product.*(not found|not exist|removed|off.?shel|deleted)/i', $message) === 1) {
+            throw VendorApiException::productMissing('CJ Dropshipping', $message);
+        }
+
+        $exception = VendorApiException::requestRejected('CJ Dropshipping', $message, $code !== '' ? $code : null);
+        // 1600xxx: API key, token, quota and rate-limit errors.
+        $exception->sourceWide = str_starts_with($code, '1600');
+
+        throw $exception;
+    }
+
+    /**
      * CJ's `/product/query` response carries an `inventories` field per
      * variant in its docs, but in practice it comes back `null` — stock has
      * to be fetched separately via `/product/stock/getInventoryByPid`,
@@ -210,7 +274,16 @@ class CJService
             return [];
         }
 
-        return collect($response->json('data.variantInventories', []))
+        return $this->inventoryByVid($response->json('data') ?? []);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, int> vid => total inventory across warehouses
+     */
+    private function inventoryByVid(array $data): array
+    {
+        return collect($data['variantInventories'] ?? [])
             ->mapWithKeys(fn ($item) => [
                 (string) ($item['vid'] ?? '') => (int) collect($item['inventory'] ?? [])
                     ->sum(fn ($inventory) => (int) ($inventory['totalInventory'] ?? 0)),

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'product_id', 'sku', 'vendor_sku', 'option_label', 'image', 'color', 'size',
-    'cost_price', 'price', 'weight_lb', 'design_data', 'stock_status', 'is_active',
+    'cost_price', 'price', 'weight_lb', 'design_data', 'stock_status', 'stock_quantity', 'is_active',
 ])]
 class ProductVariant extends Model
 {
@@ -20,6 +20,7 @@ class ProductVariant extends Model
             'price' => 'decimal:2',
             'weight_lb' => 'decimal:2',
             'design_data' => 'array',
+            'stock_quantity' => 'integer',
             'is_active' => 'boolean',
         ];
     }

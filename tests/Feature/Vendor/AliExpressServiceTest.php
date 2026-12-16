@@ -13,6 +13,7 @@ use App\Models\VendorProductCandidate;
 use App\Services\Fulfillment\FulfillmentEngine;
 use App\Services\Vendor\AliExpressService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -247,6 +248,27 @@ class AliExpressServiceTest extends TestCase
         // The product's base retail price follows its cheapest synced variant.
         $this->assertSame('14.50', (string) $product->fresh()->price);
         $this->assertSame(['Red / Large: $20.00 → $14.50', 'Blue / Large: $20.00 → $15.00'], $summary['price_changes']);
+    }
+
+    public function test_syncing_saves_quantities_and_reports_a_delisted_product_as_missing(): void
+    {
+        $this->connect();
+        $product = $this->aliExpressProduct();
+        $this->fakeApi(['aliexpress.ds.product.get' => $this->productResponse(redStock: 37)]);
+        app(AliExpressService::class)->syncProductVariants($product->fresh(['variants', 'vendorProductCandidate']));
+        $this->assertDatabaseHas('product_variants', ['sku' => 'ALI-1', 'stock_quantity' => 37]);
+
+        $offline = $this->productResponse();
+        $offline['aliexpress_ds_product_get_response']['result']['ae_item_base_info_dto']['product_status_type'] = 'offline';
+        Http::swap(new Factory);
+        $this->fakeApi(['aliexpress.ds.product.get' => $offline]);
+
+        try {
+            app(AliExpressService::class)->syncProductVariants($product->fresh(['variants', 'vendorProductCandidate']));
+            $this->fail('A delisted product should not sync.');
+        } catch (VendorApiException $e) {
+            $this->assertTrue($e->productMissing);
+        }
     }
 
     public function test_size_only_variants_match_skus_that_also_carry_a_shared_color_and_ships_from_option(): void

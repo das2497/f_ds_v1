@@ -24,6 +24,7 @@ use App\Http\Controllers\Admin\ProductDesignController;
 use App\Http\Controllers\Admin\ProductMockupController;
 use App\Http\Controllers\Admin\ProductSheetDeleteController;
 use App\Http\Controllers\Admin\ProductSheetImportController;
+use App\Http\Controllers\Admin\ProductStockController;
 use App\Http\Controllers\Admin\RefundController as AdminRefundController;
 use App\Http\Controllers\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Admin\SelectedProductController;
@@ -121,6 +122,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::get('/products/{product}/edit', [AdminProductController::class, 'edit'])->name('products.edit');
     Route::put('/products/{product}', [AdminProductController::class, 'update'])->name('products.update');
     Route::post('/products/{product}/aliexpress-sync', AliExpressProductSyncController::class)->name('products.aliexpress-sync');
+    Route::post('/products/{product}/check-stock', [ProductStockController::class, 'check'])->name('products.check-stock');
     Route::get('/products/{product}/images/download', [AdminProductController::class, 'downloadImage'])->name('products.images.download');
 
     Route::post('/product-designs/upload-image', [ProductDesignController::class, 'uploadImage'])->name('product-designs.upload-image');
@@ -200,6 +202,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('/products/delete-sheet/preview', [ProductSheetDeleteController::class, 'preview'])->name('products.delete-sheet.preview');
     Route::delete('/products/delete-sheet', [ProductSheetDeleteController::class, 'destroy'])->name('products.delete-sheet');
     Route::delete('/products', [AdminProductController::class, 'bulkDestroy'])->name('products.bulk-destroy');
+    Route::post('/products/bulk-activate', [AdminProductController::class, 'bulkActivate'])->name('products.bulk-activate');
+    Route::post('/products/auto-deactivate', [ProductStockController::class, 'updateAutoDeactivate'])->name('products.auto-deactivate');
     Route::put('/products/{product}/toggle-status', [AdminProductController::class, 'toggleStatus'])->name('products.toggle-status');
     Route::delete('/products/{product}', [AdminProductController::class, 'destroy'])->name('products.destroy');
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -13,7 +14,8 @@ use Illuminate\Support\Collection;
 #[Fillable([
     'category_id', 'subcategory_id', 'vendor_product_candidate_id', 'source_vendor', 'source_url',
     'title', 'slug', 'description', 'price', 'compare_at_price', 'images', 'video_path', 'is_active',
-    'is_customizable',
+    'is_customizable', 'auto_deactivated_reason', 'auto_deactivated_at', 'stock_checked_at', 'stock_attempted_at',
+    'stock_check_error', 'source_missing_since',
 ])]
 class Product extends Model
 {
@@ -25,7 +27,25 @@ class Product extends Model
             'images' => 'array',
             'is_active' => 'boolean',
             'is_customizable' => 'boolean',
+            'auto_deactivated_at' => 'datetime',
+            'stock_checked_at' => 'datetime',
+            'stock_attempted_at' => 'datetime',
+            'source_missing_since' => 'datetime',
         ];
+    }
+
+    /**
+     * Putting a product back on sale, from anywhere, settles whatever the
+     * stock check took it down for.
+     */
+    protected static function booted(): void
+    {
+        static::updating(function (Product $product) {
+            if ($product->isDirty('is_active') && $product->is_active) {
+                $product->auto_deactivated_reason = null;
+                $product->auto_deactivated_at = null;
+            }
+        });
     }
 
     public function getRouteKeyName(): string
@@ -101,6 +121,38 @@ class Product extends Model
     public function hasActiveVariant(): bool
     {
         return $this->variants()->where('is_active', true)->exists();
+    }
+
+    public function hasStockInActiveVariant(): bool
+    {
+        return $this->variants()->where('is_active', true)->where('stock_status', '!=', 'out_of_stock')->exists();
+    }
+
+    /**
+     * Taken off sale by the stock check, but fine again at the source —
+     * waiting for an admin to activate it.
+     */
+    public function isReadyToReactivate(): bool
+    {
+        return ! $this->is_active
+            && $this->auto_deactivated_reason !== null
+            && $this->stock_check_error === null
+            && $this->source_missing_since === null
+            && $this->hasStockInActiveVariant();
+    }
+
+    /**
+     * Query version of isReadyToReactivate().
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeReadyToReactivate(Builder $query): void
+    {
+        $query->where('is_active', false)
+            ->whereNotNull('auto_deactivated_reason')
+            ->whereNull('stock_check_error')
+            ->whereNull('source_missing_since')
+            ->whereHas('variants', fn (Builder $variant) => $variant->where('is_active', true)->where('stock_status', '!=', 'out_of_stock'));
     }
 
     /**

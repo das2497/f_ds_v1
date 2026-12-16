@@ -22,6 +22,10 @@ class ProductSheetObserver
 
     public function updated(Product $product): void
     {
+        if ($this->onlyStockCheckChanged($product)) {
+            return;
+        }
+
         $this->push($product);
     }
 
@@ -39,6 +43,17 @@ class ProductSheetObserver
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * The stock check's own bookkeeping isn't in the sheet, so saving it
+     * shouldn't cost a Sheets request for every product, every day.
+     */
+    private function onlyStockCheckChanged(Product $product): bool
+    {
+        return array_diff(array_keys($product->getChanges()), [
+            'stock_checked_at', 'stock_attempted_at', 'stock_check_error', 'source_missing_since', 'auto_deactivated_reason', 'auto_deactivated_at', 'updated_at',
+        ]) === [];
     }
 
     private function push(Product $product): void
