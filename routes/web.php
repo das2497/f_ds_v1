@@ -25,6 +25,7 @@ use App\Http\Controllers\Admin\ProductMockupController;
 use App\Http\Controllers\Admin\ProductSheetDeleteController;
 use App\Http\Controllers\Admin\ProductSheetImportController;
 use App\Http\Controllers\Admin\ProductSourceController;
+use App\Http\Controllers\Admin\ProductSpreadsheetUploadController;
 use App\Http\Controllers\Admin\ProductStockController;
 use App\Http\Controllers\Admin\RefundController as AdminRefundController;
 use App\Http\Controllers\Admin\ReviewController as AdminReviewController;
@@ -203,6 +204,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('/homepage-section-items/{homepageSectionItem}/move', [HomepageSectionController::class, 'moveItem'])->name('homepage-section-items.move');
 
     Route::post('/products/import-sheet', [ProductSheetImportController::class, 'store'])->name('products.import-sheet');
+    Route::post('/products/upload-sheet', [ProductSpreadsheetUploadController::class, 'store'])->name('products.upload-sheet');
     Route::delete('/products/import-sheet/status', [ProductSheetImportController::class, 'dismiss'])->name('products.import-sheet.dismiss');
     Route::post('/products/delete-sheet/preview', [ProductSheetDeleteController::class, 'preview'])->name('products.delete-sheet.preview');
     Route::delete('/products/delete-sheet', [ProductSheetDeleteController::class, 'destroy'])->name('products.delete-sheet');

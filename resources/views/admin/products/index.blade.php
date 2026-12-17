@@ -54,6 +54,9 @@
     @error('sheet_url')
         <div class="alert alert-danger">{{ $message }}</div>
     @enderror
+    @error('sheet_file')
+        <div class="alert alert-danger">{{ $message }}</div>
+    @enderror
     @error('ids')
         <div class="alert alert-danger">{{ $message }}</div>
     @enderror
@@ -151,6 +154,7 @@
         <div class="small text-muted-slate">Everything in your store catalog. Only active products are visible to customers.</div>
         <div class="d-flex flex-wrap gap-2 pl-actions">
             @if (auth()->user()->hasAnyRole(['admin', 'super-admin']))
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#uploadSheetModal"><i class="bi bi-upload"></i> Upload Sheet</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#importSheetModal"><i class="bi bi-file-earmark-spreadsheet"></i> Import from Google Sheet</button>
                 <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#deleteSheetModal"><i class="bi bi-file-earmark-x"></i> Delete from Google Sheet</button>
             @endif
@@ -473,6 +477,31 @@
     @endif
 
     @if (auth()->user()->hasAnyRole(['admin', 'super-admin']))
+        <div class="modal fade" id="uploadSheetModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog">
+                <form action="{{ route('admin.products.upload-sheet') }}" method="POST" enctype="multipart/form-data" class="modal-content" onsubmit="this.querySelector('[type=submit]').disabled = true; this.querySelector('[type=submit]').textContent = 'Importing…';">
+                    @csrf
+                    <div class="modal-header">
+                        <h5 class="modal-title">Upload Sheet</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted-slate">Upload an Excel file (.xlsx) laid out like the store's product sheet: a <strong>Products</strong> tab (ID, Title, Description, Price, Compare At Price, Source Vendor, Category, Subcategory, Source URL) and a <strong>Variants</strong> tab whose "Product ID" matches a product's "ID" (SKU, Option Label, Color, Size, Cost Price, Price, Stock Status, Active).</p>
+                        <ul class="small text-muted-slate ps-3">
+                            <li>Every product becomes an <strong>inactive draft</strong> with its variants — the file has no photos, so add them (e.g. "Fetch from AliExpress") before activating.</li>
+                            <li>Products already in the store (same AliExpress / CJ item or link) are skipped, so it's safe to upload the same file again.</li>
+                            <li>Categories and subcategories are matched by name; missing ones are created inactive.</li>
+                        </ul>
+                        <label class="form-label small" for="uploadSheetFile">Excel file</label>
+                        <input type="file" name="sheet_file" id="uploadSheetFile" class="form-control" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="submit" class="btn btn-accent">Import</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div class="modal fade" id="importSheetModal" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog">
                 <form action="{{ route('admin.products.import-sheet') }}" method="POST" class="modal-content" onsubmit="this.querySelector('[type=submit]').disabled = true; this.querySelector('[type=submit]').textContent = 'Reading the sheet…';">
