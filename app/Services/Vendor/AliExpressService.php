@@ -6,13 +6,18 @@ use App\Exceptions\VendorApiException;
 use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Models\AppSetting;
 use App\Models\Product;
+use App\Models\ProductSource;
+use App\Models\ProductVariant;
+use App\Models\ProductVariantSourceSku;
 use App\Models\TaxRate;
 use App\Rules\FullName;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Wraps the AliExpress Open Platform Dropshipping API
@@ -175,8 +180,9 @@ class AliExpressService
     }
 
     /**
-     * The AliExpress item ID behind one of our products: the import
-     * candidate's external ID, or the /item/{id}.html source link.
+     * The AliExpress item ID behind one of our products: its primary
+     * listing, or — for a product whose listings haven't been set up yet —
+     * the import candidate's external ID or the /item/{id}.html source link.
      */
     public static function productIdFor(?Product $product): ?string
     {
@@ -184,49 +190,154 @@ class AliExpressService
             return null;
         }
 
-        $candidateId = $product->vendorProductCandidate?->vendor_external_id;
+        $primary = $product->relationLoaded('sources') ? $product->sources->first() : $product->sources()->first();
 
-        if (filled($candidateId) && ctype_digit((string) $candidateId)) {
-            return (string) $candidateId;
+        return $primary?->external_id ?? self::legacyProductIdFor($product);
+    }
+
+    /**
+     * The item ID of the listing this variant is currently ordered from,
+     * which is a backup one while the primary can't supply it.
+     */
+    public static function productIdForVariant(?ProductVariant $variant): ?string
+    {
+        if (! $variant) {
+            return null;
         }
 
-        if (filled($product->source_url) && preg_match('~/item/(\d+)\.html~', $product->source_url, $matches)) {
+        return $variant->source?->external_id ?? self::productIdFor($variant->product);
+    }
+
+    /**
+     * Every listing a variant could be ordered from, best first: its
+     * synced SKU on each listing in priority order, plus its current link
+     * if that isn't one of them.
+     *
+     * @return array<int, array{product_id: string, vendor_sku: string}>
+     */
+    public static function orderOptionsFor(?ProductVariant $variant): array
+    {
+        if (! $variant) {
+            return [];
+        }
+
+        $options = $variant->sourceSkus()->with('source')->get()
+            ->filter(fn (ProductVariantSourceSku $mapping) => $mapping->source !== null)
+            ->sortBy(fn (ProductVariantSourceSku $mapping) => sprintf('%05d-%010d', $mapping->source->priority, $mapping->source->id))
+            ->map(fn (ProductVariantSourceSku $mapping) => ['product_id' => (string) $mapping->source->external_id, 'vendor_sku' => (string) $mapping->vendor_sku])
+            ->values();
+
+        $current = ['product_id' => (string) self::productIdForVariant($variant), 'vendor_sku' => (string) $variant->vendor_sku];
+
+        if ($current['product_id'] !== '' && $current['vendor_sku'] !== '' && ! $options->contains($current)) {
+            $options->push($current);
+        }
+
+        return $options->all();
+    }
+
+    public static function externalIdFromUrl(?string $url): ?string
+    {
+        if (filled($url) && preg_match('~/item/(\d+)\.html~', (string) $url, $matches)) {
             return $matches[1];
         }
 
         return null;
     }
 
+    private static function legacyProductIdFor(Product $product): ?string
+    {
+        $candidateId = $product->vendorProductCandidate?->vendor_external_id;
+
+        if (filled($candidateId) && ctype_digit((string) $candidateId)) {
+            return (string) $candidateId;
+        }
+
+        return self::externalIdFromUrl($product->source_url);
+    }
+
     /**
-     * Links each of the product's variants to its AliExpress SKU (stored as
-     * vendor_sku = sku_id) and refreshes cost and stock from the API. A
-     * variant is matched when its color, size or option label names every
+     * The product's listings, primary first. A product imported before it
+     * could have more than one gets its existing link set up as the
+     * primary, with each linked variant's SKU carried over.
+     *
+     * @return Collection<int, ProductSource>
+     */
+    public function sourcesFor(Product $product): Collection
+    {
+        $sources = $product->sources()->get();
+        $legacyId = $sources->isEmpty() ? self::legacyProductIdFor($product) : null;
+
+        if ($legacyId !== null) {
+            $primary = $product->sources()->create([
+                'url' => self::externalIdFromUrl($product->source_url) === $legacyId ? $product->source_url : "https://www.aliexpress.com/item/{$legacyId}.html",
+                'external_id' => $legacyId,
+                'priority' => 1,
+            ]);
+
+            foreach ($product->variants()->get() as $variant) {
+                if (blank($variant->vendor_sku)) {
+                    continue;
+                }
+
+                $variant->sourceSkus()->create([
+                    'product_source_id' => $primary->id,
+                    'vendor_sku' => $variant->vendor_sku,
+                    'cost_price' => $variant->cost_price,
+                    'stock_quantity' => $variant->stock_quantity ?? 0,
+                ]);
+
+                if ($variant->product_source_id === null) {
+                    $variant->update(['product_source_id' => $primary->id]);
+                }
+            }
+
+            $sources = $product->sources()->get();
+        }
+
+        $sources->each->setRelation('product', $product);
+        $product->setRelation('sources', $sources);
+
+        return $sources;
+    }
+
+    /**
+     * Links each of the product's variants to its SKU on each of the
+     * product's AliExpress listings and refreshes cost and stock from them.
+     * A variant is matched when its color, size or option label names every
      * distinguishing option of one AliExpress SKU (see matchSku()).
+     *
+     * Each variant is then ordered from the first listing, in priority
+     * order, that has it in stock (or, with none, the first that has it at
+     * all), so it falls back to a backup while the primary can't supply it
+     * and returns to the primary once it can. Backups are only asked while
+     * some active variant still has no stock — unless $checkAllSources,
+     * which an admin's manual sync uses to see every listing's coverage.
      *
      * Each matched variant's selling price is reset to its new cost plus the
      * profit margin from Pricing Settings, and the product's base retail
      * price to its cheapest synced variant's price. Shipping is not part of
      * it: checkout charges AliExpress's live freight quote separately.
      *
-     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, price_changes: array<int, string>, shipping: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>}
+     * Throws only when no listing could be read: productMissing when every
+     * one is delisted, otherwise the first other failure.
+     *
+     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, price_changes: array<int, string>, shipping: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>, sources: array<int, string>, switched: array<int, string>}
      */
-    public function syncProductVariants(Product $product): array
+    public function syncProductVariants(Product $product, bool $checkAllSources = false): array
     {
-        $productId = self::productIdFor($product);
+        $sources = $this->sourcesFor($product);
 
-        if ($productId === null) {
+        if ($sources->isEmpty()) {
             throw new VendorApiException('This product has no AliExpress item link (…/item/{id}.html) to sync from.');
         }
 
-        $listing = $this->getProduct($productId);
-
-        if (! $listing['on_sale'] || $listing['skus'] === []) {
-            throw VendorApiException::productMissing('AliExpress');
-        }
-
-        $skus = collect($listing['skus']);
+        $variants = $product->variants()->get();
+        $product->setRelation('variants', $variants);
+        $knownSkus = ProductVariantSourceSku::whereIn('product_variant_id', $variants->modelKeys())->get();
         $marginPercent = PricingSettingsController::profitMarginPercent();
-        $distinguishing = $this->distinguishingOptionNames($skus->all());
+        $listings = [];
+        $failures = [];
         $summary = [
             'matched' => 0,
             'unmatched' => [],
@@ -234,20 +345,99 @@ class AliExpressService
             'price_changes' => [],
             'shipping' => [],
             'out_of_stock' => [],
-            'available' => $skus->map(fn ($sku) => $this->optionLabel($sku, $distinguishing))->filter()->unique()->values()->all(),
+            'available' => [],
+            'sources' => [],
+            'switched' => [],
         ];
 
-        foreach ($product->variants as $variant) {
-            $sku = $this->matchSku($variant->vendor_sku, [$variant->color, $variant->size, $variant->option_label], $skus->all(), $product->variants->count());
+        foreach ($sources as $source) {
+            try {
+                $listing = $this->getProduct($source->external_id);
 
-            if ($sku === null) {
-                $summary['unmatched'][] = $variant->option_label;
+                if (! $listing['on_sale'] || $listing['skus'] === []) {
+                    throw VendorApiException::productMissing('AliExpress');
+                }
+            } catch (\Throwable $e) {
+                $isMissing = $e instanceof VendorApiException && $e->productMissing;
+                $source->update([
+                    'last_checked_at' => now(),
+                    'last_error' => Str::limit($e->getMessage(), 500),
+                    'unavailable_since' => $isMissing ? ($source->unavailable_since ?? now()) : $source->unavailable_since,
+                ]);
+                $failures[$source->id] = $e;
+                $summary['sources'][] = $source->label().': '.($isMissing ? 'not available on AliExpress' : 'check failed ('.$e->getMessage().')');
 
                 continue;
             }
 
+            $source->update(['last_checked_at' => now(), 'last_error' => null, 'unavailable_since' => null]);
+            $matches = [];
+
+            foreach ($variants as $variant) {
+                $knownSku = $knownSkus->first(fn (ProductVariantSourceSku $mapping) => $mapping->product_variant_id === $variant->id && $mapping->product_source_id === $source->id)?->vendor_sku;
+                $sku = $this->matchSku($knownSku, [$variant->color, $variant->size, $variant->option_label], $listing['skus'], $variants->count());
+
+                if ($sku === null) {
+                    continue;
+                }
+
+                $matches[$variant->id] = $sku;
+                ProductVariantSourceSku::updateOrCreate(
+                    ['product_variant_id' => $variant->id, 'product_source_id' => $source->id],
+                    ['vendor_sku' => $sku['sku_id'], 'cost_price' => $sku['price'], 'stock_quantity' => max(0, $sku['stock'])],
+                );
+            }
+
+            $listings[$source->id] = ['source' => $source, 'skus' => $listing['skus'], 'matches' => $matches];
+            $inStock = count(array_filter($matches, fn (array $sku) => $sku['stock'] > 0));
+            $summary['sources'][] = $source->label().': '.count($matches).' of '.$variants->count().' variant(s) matched, '.$inStock.' in stock';
+
+            $hasUncoveredVariant = $variants
+                ->filter(fn (ProductVariant $variant) => $variant->is_active)
+                ->contains(fn (ProductVariant $variant) => ! collect($listings)->contains(fn (array $found) => ($found['matches'][$variant->id]['stock'] ?? 0) > 0));
+
+            if (! $checkAllSources && ! $hasUncoveredVariant) {
+                break;
+            }
+        }
+
+        if ($listings === []) {
+            $missing = collect($failures)->filter(fn (\Throwable $e) => $e instanceof VendorApiException && $e->productMissing);
+
+            throw $missing->count() === count($failures) ? $missing->first() : collect($failures)->diffKeys($missing)->first();
+        }
+
+        $firstSkus = collect(reset($listings)['skus']);
+        $distinguishing = $this->distinguishingOptionNames($firstSkus->all());
+        $summary['available'] = $firstSkus->map(fn ($sku) => $this->optionLabel($sku, $distinguishing))->filter()->unique()->values()->all();
+
+        foreach ($variants as $variant) {
+            $choice = collect($listings)->first(fn (array $found) => ($found['matches'][$variant->id]['stock'] ?? 0) > 0)
+                ?? collect($listings)->first(fn (array $found) => isset($found['matches'][$variant->id]));
+
+            if ($choice === null) {
+                $summary['unmatched'][] = $variant->option_label;
+                $currentFailure = $failures[$variant->product_source_id] ?? null;
+
+                // Its listing is gone and no other one carries it.
+                if ($currentFailure instanceof VendorApiException && $currentFailure->productMissing) {
+                    $variant->update(['stock_status' => 'out_of_stock', 'stock_quantity' => 0]);
+                    $summary['out_of_stock'][] = $variant->option_label;
+                }
+
+                continue;
+            }
+
+            $source = $choice['source'];
+            $sku = $choice['matches'][$variant->id];
+
+            if ($variant->product_source_id !== null && $variant->product_source_id !== $source->id) {
+                $summary['switched'][] = "{$variant->option_label} → {$source->label()}";
+            }
+
             $updates = [
                 'vendor_sku' => $sku['sku_id'],
+                'product_source_id' => $source->id,
                 'stock_status' => $sku['stock'] > 0 ? 'in_stock' : 'out_of_stock',
                 'stock_quantity' => max(0, $sku['stock']),
             ];
@@ -272,7 +462,7 @@ class AliExpressService
             $variant->update($updates);
             $summary['matched']++;
 
-            $freight = $this->freightLookup($productId, $sku['sku_id'], 1);
+            $freight = $this->freightLookup($source->external_id, $sku['sku_id'], 1);
             $summary['shipping'][] = $freight['option']
                 ? "{$variant->option_label}: standard \$".number_format($freight['option']['fee'], 2)." via {$freight['option']['code']}".($freight['option']['max_days'] ? " (up to {$freight['option']['max_days']} days)" : '')
                     .($freight['express'] && $freight['express']['code'] !== $freight['option']['code']
@@ -281,7 +471,7 @@ class AliExpressService
                 : "{$variant->option_label}: no quote — {$freight['error']}";
         }
 
-        $cheapestPrice = $product->variants->filter(fn ($variant) => filled($variant->vendor_sku) && $variant->price !== null)->min('price');
+        $cheapestPrice = $variants->filter(fn ($variant) => filled($variant->vendor_sku) && $variant->price !== null)->min('price');
 
         if ($cheapestPrice !== null) {
             $product->update(['price' => $cheapestPrice]);
@@ -692,41 +882,78 @@ class AliExpressService
      * a SKU that has since sold out or been removed before anything is
      * placed.
      *
+     * An item with `options` (see orderOptionsFor()) is ordered from the
+     * first listing that still has enough of it, so a SKU that sold out on
+     * the primary since the last stock check goes to a backup instead. The
+     * listing each item was ordered from is returned in `sources`.
+     *
      * AliExpress splits one request into one order per seller, so the
      * returned `id` is every created order ID, comma-separated.
      *
-     * @param  array<int, array{vendor_sku: ?string, quantity: int, product_id?: ?string, label?: ?string}>  $items
+     * @param  array<int, array{vendor_sku: ?string, quantity: int, product_id?: ?string, label?: ?string, options?: array<int, array{product_id: string, vendor_sku: string}>}>  $items
      * @param  array{name: string, address1: string, address2: ?string, city: string, state_code: string, zip: ?string, country_code: string, phone?: ?string, shipping_method?: ?string}  $shippingAddress
-     * @return array{id: string, order_ids: array<int, string>}
+     * @return array{id: string, order_ids: array<int, string>, sources: array<string, string>}
      */
     public function createOrder(string $internalReference, array $items, array $shippingAddress): array
     {
         $isExpress = ($shippingAddress['shipping_method'] ?? 'standard') === 'express';
         $products = [];
         $productItems = [];
+        $sourcesUsed = [];
 
         foreach ($items as $item) {
             $label = $item['label'] ?? $item['vendor_sku'] ?? 'item';
-            $productId = $item['product_id'] ?? null;
+            $options = array_values(array_filter(
+                $item['options'] ?? [],
+                fn (array $option) => filled($option['product_id'] ?? null) && filled($option['vendor_sku'] ?? null),
+            ));
 
-            if (blank($productId)) {
-                throw new VendorApiException("\"{$label}\" has no AliExpress item ID — check the product's AliExpress source link.");
+            if ($options === []) {
+                if (blank($item['product_id'] ?? null)) {
+                    throw new VendorApiException("\"{$label}\" has no AliExpress item ID — check the product's AliExpress source link.");
+                }
+
+                if (blank($item['vendor_sku'] ?? null)) {
+                    throw new VendorApiException("\"{$label}\" isn't linked to an AliExpress SKU yet — open the product and click \"Sync from AliExpress API\", then Force Retry.");
+                }
+
+                $options = [['product_id' => (string) $item['product_id'], 'vendor_sku' => (string) $item['vendor_sku']]];
             }
 
-            if (blank($item['vendor_sku'] ?? null)) {
-                throw new VendorApiException("\"{$label}\" isn't linked to an AliExpress SKU yet — open the product and click \"Sync from AliExpress API\", then Force Retry.");
-            }
+            $sku = null;
+            $productId = null;
+            $firstProblem = null;
 
-            $products[$productId] ??= $this->getProduct($productId);
-            $sku = collect($products[$productId]['skus'])->firstWhere('sku_id', (string) $item['vendor_sku']);
+            foreach ($options as $option) {
+                try {
+                    $products[$option['product_id']] ??= $this->getProduct($option['product_id']);
+                    $found = collect($products[$option['product_id']]['skus'])->firstWhere('sku_id', $option['vendor_sku']);
+
+                    if ($found === null) {
+                        throw new VendorApiException("\"{$label}\" no longer exists on AliExpress (SKU {$option['vendor_sku']}). Re-sync the product or refund/substitute this item.");
+                    }
+
+                    if ($found['stock'] < $item['quantity']) {
+                        throw new VendorApiException("\"{$label}\" has only {$found['stock']} left on AliExpress (needs {$item['quantity']}).");
+                    }
+                } catch (\Throwable $e) {
+                    $firstProblem ??= $e;
+
+                    continue;
+                }
+
+                $sku = $found;
+                $productId = $option['product_id'];
+                break;
+            }
 
             if ($sku === null) {
-                throw new VendorApiException("\"{$label}\" no longer exists on AliExpress (SKU {$item['vendor_sku']}). Re-sync the product or refund/substitute this item.");
+                throw count($options) > 1
+                    ? new VendorApiException($firstProblem->getMessage().' No backup listing has enough either.', previous: $firstProblem)
+                    : $firstProblem;
             }
 
-            if ($sku['stock'] < $item['quantity']) {
-                throw new VendorApiException("\"{$label}\" has only {$sku['stock']} left on AliExpress (needs {$item['quantity']}).");
-            }
+            $sourcesUsed[$label] = "item {$productId}, SKU {$sku['sku_id']}".($productId !== $options[0]['product_id'] ? ' (backup listing)' : '');
 
             $productItems[] = array_filter([
                 'product_id' => (int) $productId,
@@ -789,7 +1016,7 @@ class AliExpressService
             throw VendorApiException::requestRejected('AliExpress', $outcome['error_msg'] ?? 'order was not created', $code);
         }
 
-        return ['id' => implode(',', $orderIds), 'order_ids' => $orderIds];
+        return ['id' => implode(',', $orderIds), 'order_ids' => $orderIds, 'sources' => $sourcesUsed];
     }
 
     /**

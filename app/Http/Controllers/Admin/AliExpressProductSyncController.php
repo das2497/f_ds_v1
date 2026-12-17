@@ -9,9 +9,10 @@ use App\Services\Vendor\AliExpressService;
 use Illuminate\Http\RedirectResponse;
 
 /**
- * Links an AliExpress product's variants to their AliExpress SKUs (needed
- * before its orders can be placed through the API) and refreshes cost and
- * stock from the live listing.
+ * Links an AliExpress product's variants to their SKUs on each of its
+ * AliExpress listings (needed before its orders can be placed through the
+ * API), refreshes cost and stock from them, and points each variant at the
+ * best listing that has it.
  */
 class AliExpressProductSyncController extends Controller
 {
@@ -22,12 +23,20 @@ class AliExpressProductSyncController extends Controller
         }
 
         try {
-            $summary = $aliExpress->syncProductVariants($product->load('variants', 'vendorProductCandidate'));
+            $summary = $aliExpress->syncProductVariants($product->load('variants', 'vendorProductCandidate'), checkAllSources: true);
         } catch (\Throwable $e) {
             return back()->withErrors(['aliexpress' => 'AliExpress sync failed: '.$e->getMessage()]);
         }
 
         $message = "Synced {$summary['matched']} of {$product->variants->count()} variant(s) with AliExpress.";
+
+        if (count($summary['sources']) > 1) {
+            $message .= ' Listings — '.implode('; ', $summary['sources']).'.';
+        }
+
+        if ($summary['switched'] !== []) {
+            $message .= ' Now ordered from another listing — '.implode('; ', $summary['switched']).'.';
+        }
 
         if ($summary['cost_changes'] !== []) {
             $message .= ' Cost changed — '.implode('; ', $summary['cost_changes']).'.';

@@ -139,7 +139,7 @@ class ShippingTaxService
         if ($aliExpressItems->isNotEmpty()) {
             $aliExpressQuote = $this->aliExpress->quoteFreight(
                 $aliExpressItems->map(fn ($item) => [
-                    'product_id' => AliExpressService::productIdFor($item->variant->product),
+                    'product_id' => AliExpressService::productIdForVariant($item->variant),
                     'vendor_sku' => $item->variant->vendor_sku,
                     'quantity' => (int) $item->quantity,
                 ])->values()->all(),

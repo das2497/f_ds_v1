@@ -339,7 +339,7 @@ class FulfillmentEngine
     }
 
     /**
-     * @return array<int, array{vendor_sku: ?string, quantity: int, files?: array<int, array{type: string, url: string}>, product_id?: ?string, label?: string}>
+     * @return array<int, array{vendor_sku: ?string, quantity: int, files?: array<int, array{type: string, url: string}>, product_id?: ?string, label?: string, options?: array<int, array{product_id: string, vendor_sku: string}>}>
      */
     private function vendorItemsPayload(VendorOrder $vendorOrder): array
     {
@@ -372,7 +372,10 @@ class FulfillmentEngine
                     // vendor_sku is the AliExpress sku_id (set by "Sync from
                     // AliExpress API"); never fall back to our internal SKU.
                     $payload['vendor_sku'] = $item->orderItem->variant?->vendor_sku;
-                    $payload['product_id'] = AliExpressService::productIdFor($item->orderItem->variant?->product);
+                    $payload['product_id'] = AliExpressService::productIdForVariant($item->orderItem->variant);
+                    // Its SKU on every listing of the product, best first,
+                    // so a sold-out primary falls back to a backup.
+                    $payload['options'] = AliExpressService::orderOptionsFor($item->orderItem->variant);
                     $payload['label'] = trim("{$item->orderItem->product_title} / {$item->orderItem->variant_option_label}", ' /');
                 }
 

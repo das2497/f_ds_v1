@@ -2,6 +2,9 @@
     $subcategories = $categories->firstWhere('id', $product->category_id)?->subcategories ?? collect();
     $isStockChecked = isset(\App\Services\Vendor\ProductStockMonitor::VENDORS[$product->source_vendor]);
     $isReadyToReactivate = $product->isReadyToReactivate();
+    $sourceLabels = $product->relationLoaded('sources')
+        ? $product->sources->values()->mapWithKeys(fn ($source, $index) => [$source->id => $index === 0 ? 'Primary' : 'Backup '.$index])
+        : collect();
 @endphp
 <x-admin-layout title="Edit Product">
     <div class="d-flex align-items-center gap-2 mb-3">
@@ -65,8 +68,63 @@
                     </div>
 
                     <div class="table-admin p-4 mb-3">
+                        <h6 class="mb-3"><i class="bi bi-diagram-3 me-2 text-muted-slate"></i>AliExpress Links</h6>
+                        <p class="small text-muted-slate">The primary listing this product is bought from, and backup listings of the same item from other sellers. Each variant is ordered from the first link, top to bottom, that has it in stock — so it falls back to a backup when the primary sells out or is delisted, and returns to the primary once it's back. Changes here save straight away; save other edits first.</p>
+                        @if ($product->sources->isNotEmpty())
+                            <div class="table-responsive mb-3">
+                                <table class="table table-admin align-middle mb-0">
+                                    <thead><tr><th>Link</th><th>Listing</th><th>Variants</th><th>Status</th><th></th></tr></thead>
+                                    <tbody>
+                                        @foreach ($product->sources as $source)
+                                            <tr>
+                                                <td class="text-nowrap"><span class="badge {{ $loop->first ? 'bg-primary' : 'bg-secondary' }}">{{ $sourceLabels[$source->id] }}</span></td>
+                                                <td class="small" style="max-width:280px;overflow-wrap:anywhere"><a href="{{ $source->url }}" target="_blank" rel="noopener">{{ \Illuminate\Support\Str::limit($source->url, 70) }}</a></td>
+                                                <td class="small text-nowrap">
+                                                    @if ($source->last_checked_at)
+                                                        {{ $source->variant_skus_count }} of {{ $product->variants->count() }} matched<br>
+                                                        <span class="text-muted-slate">{{ $source->in_stock_variant_skus_count }} in stock</span>
+                                                    @else
+                                                        <span class="text-muted-slate">Not synced yet</span>
+                                                    @endif
+                                                </td>
+                                                <td class="small" style="max-width:220px">
+                                                    @if ($source->unavailable_since)
+                                                        <span class="text-danger">Not available since {{ $source->unavailable_since->diffForHumans() }}</span>
+                                                    @elseif ($source->last_error)
+                                                        <span class="text-danger" title="{{ $source->last_error }}">Check failed: {{ \Illuminate\Support\Str::limit($source->last_error, 80) }}</span>
+                                                    @elseif ($source->last_checked_at)
+                                                        <span class="text-success">OK</span> <span class="text-muted-slate">· {{ $source->last_checked_at->diffForHumans() }}</span>
+                                                    @else
+                                                        <span class="text-muted-slate">—</span>
+                                                    @endif
+                                                </td>
+                                                <td class="text-nowrap text-end">
+                                                    @unless ($loop->first)
+                                                        <button type="submit" form="moveSourceForm-{{ $source->id }}" class="btn-icon" title="Move up — {{ $loop->index === 1 ? 'make it the primary' : 'try it earlier' }}"><i class="bi bi-arrow-up"></i></button>
+                                                    @endunless
+                                                    @if ($product->sources->count() > 1)
+                                                        <button type="submit" form="deleteSourceForm-{{ $source->id }}" class="btn-icon btn-icon-danger" title="Remove this link"><i class="bi bi-trash3"></i></button>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+                        {{-- Belongs to the standalone #addSourceForm below, not #productForm. --}}
+                        <div class="input-group">
+                            <input type="text" name="source_url" form="addSourceForm" class="form-control @error('source_url') is-invalid @enderror" value="{{ old('source_url') }}" placeholder="https://www.aliexpress.com/item/....html" aria-label="Backup AliExpress link">
+                            <button type="submit" form="addSourceForm" class="btn btn-outline-secondary text-nowrap"><i class="bi bi-plus-lg"></i> {{ $product->sources->isEmpty() ? 'Add link' : 'Add backup link' }}</button>
+                        </div>
+                        @error('source_url')
+                            <div class="small text-danger mt-1">{{ $message }}</div>
+                        @enderror
+                    </div>
+
+                    <div class="table-admin p-4 mb-3">
                         <h6 class="mb-3"><i class="bi bi-arrow-repeat me-2 text-muted-slate"></i>Sync from AliExpress API</h6>
-                        <p class="small text-muted-slate">Links each saved variant to its AliExpress SKU so orders can be placed automatically, updates cost and stock from AliExpress, and sets each variant's price to cost + your {{ $profitMarginPercent }}% margin (shipping is charged separately at checkout). Save any edits first — this reloads the page.</p>
+                        <p class="small text-muted-slate">Links each saved variant to its SKU on every AliExpress link above so orders can be placed automatically, updates cost and stock from AliExpress, and sets each variant's price to cost + your {{ $profitMarginPercent }}% margin (shipping is charged separately at checkout) — from whichever link it's ordered from. Save any edits first — this reloads the page.</p>
                         @php $unlinkedVariants = $product->variants->filter(fn ($variant) => blank($variant->vendor_sku))->count(); @endphp
                         @if ($product->variants->isNotEmpty())
                             <div class="small mb-2 {{ $unlinkedVariants ? 'text-danger' : 'text-success' }}">
@@ -168,7 +226,12 @@
                                         </td>
                                         <td><input type="text" name="existing_variants[{{ $variant->id }}][color]" class="form-control form-control-sm" value="{{ $variant->color }}" style="width:90px"></td>
                                         <td><input type="text" name="existing_variants[{{ $variant->id }}][size]" class="form-control form-control-sm" value="{{ $variant->size }}" style="width:90px"></td>
-                                        <td><input type="text" name="existing_variants[{{ $variant->id }}][sku]" class="form-control form-control-sm" value="{{ $variant->sku }}" style="width:160px" required></td>
+                                        <td>
+                                            <input type="text" name="existing_variants[{{ $variant->id }}][sku]" class="form-control form-control-sm" value="{{ $variant->sku }}" style="width:160px" required>
+                                            @if ($sourceLabels->count() > 1 && isset($sourceLabels[$variant->product_source_id]) && $sourceLabels[$variant->product_source_id] !== 'Primary')
+                                                <span class="badge bg-warning text-dark mt-1" title="Ordered from a backup AliExpress link while the primary can't supply it">From {{ $sourceLabels[$variant->product_source_id] }}</span>
+                                            @endif
+                                        </td>
                                         <td><input type="number" step="0.01" min="0" name="existing_variants[{{ $variant->id }}][weight_lb]" class="form-control form-control-sm" value="{{ $variant->weight_lb }}" style="width:80px"></td>
                                         <td>
                                             @if ($product->source_vendor === 'manual')
@@ -420,6 +483,22 @@
             @method('DELETE')
         </form>
     @endforeach
+
+    @if ($product->source_vendor === 'aliexpress')
+        <form id="addSourceForm" action="{{ route('admin.products.sources.store', $product) }}" method="POST" class="d-none">
+            @csrf
+        </form>
+        @foreach ($product->sources as $source)
+            <form id="moveSourceForm-{{ $source->id }}" action="{{ route('admin.product-sources.move-up', $source) }}" method="POST" class="d-none">
+                @csrf
+            </form>
+            <form id="deleteSourceForm-{{ $source->id }}" action="{{ route('admin.product-sources.destroy', $source) }}" method="POST" class="d-none"
+                  onsubmit="return confirm('Remove the {{ $sourceLabels[$source->id] }} AliExpress link? Variants ordered from it move to their next link.');">
+                @csrf
+                @method('DELETE')
+            </form>
+        @endforeach
+    @endif
 
     {{-- Bulk actions on the ticked variants. Like the delete forms above it
          sits outside #productForm, so it saves straight away and any unsaved

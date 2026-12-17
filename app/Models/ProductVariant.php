@@ -6,9 +6,10 @@ use App\Services\Vendor\PrintfulService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'product_id', 'sku', 'vendor_sku', 'option_label', 'image', 'color', 'size',
+    'product_id', 'sku', 'vendor_sku', 'product_source_id', 'option_label', 'image', 'color', 'size',
     'cost_price', 'price', 'weight_lb', 'design_data', 'stock_status', 'stock_quantity', 'is_active',
 ])]
 class ProductVariant extends Model
@@ -31,6 +32,24 @@ class ProductVariant extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * The product listing this variant is currently ordered from.
+     *
+     * @return BelongsTo<ProductSource, $this>
+     */
+    public function source(): BelongsTo
+    {
+        return $this->belongsTo(ProductSource::class, 'product_source_id');
+    }
+
+    /**
+     * @return HasMany<ProductVariantSourceSku, $this>
+     */
+    public function sourceSkus(): HasMany
+    {
+        return $this->hasMany(ProductVariantSourceSku::class);
     }
 
     /**

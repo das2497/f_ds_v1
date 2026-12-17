@@ -213,7 +213,11 @@ class ProductStockMonitor
     private function refreshStock(Product $product): void
     {
         if ($product->source_vendor === 'aliexpress') {
-            $this->aliExpress->syncProductVariants($product);
+            $summary = $this->aliExpress->syncProductVariants($product);
+
+            if ($summary['switched'] !== []) {
+                AuditLog::record('Product Source Switched', "\"{$product->title}\" (#{$product->id}): ".implode('; ', $summary['switched']));
+            }
 
             return;
         }

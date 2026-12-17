@@ -86,6 +86,16 @@ class Product extends Model
     }
 
     /**
+     * Its AliExpress listings, primary first.
+     *
+     * @return HasMany<ProductSource, $this>
+     */
+    public function sources(): HasMany
+    {
+        return $this->hasMany(ProductSource::class)->orderBy('priority')->orderBy('id');
+    }
+
+    /**
      * @return BelongsToMany<User, $this>
      */
     public function wishlistedBy(): BelongsToMany

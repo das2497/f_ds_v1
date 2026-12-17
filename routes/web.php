@@ -24,6 +24,7 @@ use App\Http\Controllers\Admin\ProductDesignController;
 use App\Http\Controllers\Admin\ProductMockupController;
 use App\Http\Controllers\Admin\ProductSheetDeleteController;
 use App\Http\Controllers\Admin\ProductSheetImportController;
+use App\Http\Controllers\Admin\ProductSourceController;
 use App\Http\Controllers\Admin\ProductStockController;
 use App\Http\Controllers\Admin\RefundController as AdminRefundController;
 use App\Http\Controllers\Admin\ReviewController as AdminReviewController;
@@ -123,6 +124,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::put('/products/{product}', [AdminProductController::class, 'update'])->name('products.update');
     Route::post('/products/{product}/variants/bulk', [AdminProductController::class, 'bulkVariants'])->name('products.variants.bulk');
     Route::post('/products/{product}/aliexpress-sync', AliExpressProductSyncController::class)->name('products.aliexpress-sync');
+    Route::post('/products/{product}/sources', [ProductSourceController::class, 'store'])->name('products.sources.store');
+    Route::post('/product-sources/{source}/move-up', [ProductSourceController::class, 'moveUp'])->name('product-sources.move-up');
+    Route::delete('/product-sources/{source}', [ProductSourceController::class, 'destroy'])->name('product-sources.destroy');
     Route::post('/products/{product}/check-stock', [ProductStockController::class, 'check'])->name('products.check-stock');
     Route::get('/products/{product}/images/download', [AdminProductController::class, 'downloadImage'])->name('products.images.download');
 

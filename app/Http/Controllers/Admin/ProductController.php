@@ -13,6 +13,7 @@ use App\Services\GoogleSheets\ProductCatalogSheetDeleter;
 use App\Services\GoogleSheets\ProductSheetImportStatus;
 use App\Services\Html\DescriptionSanitizer;
 use App\Services\Images\ImageOptimizer;
+use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\PrintfulService;
 use App\Services\Vendor\ProductStockMonitor;
 use Illuminate\Database\Eloquent\Builder;
@@ -734,9 +735,16 @@ class ProductController extends Controller
         return back()->with('status', $status);
     }
 
-    public function edit(Product $product): View
+    public function edit(Product $product, AliExpressService $aliExpress): View
     {
         $product->load('variants', 'vendorProductCandidate', 'aiScore');
+
+        if ($product->source_vendor === 'aliexpress') {
+            $aliExpress->sourcesFor($product)->loadCount([
+                'variantSkus',
+                'variantSkus as in_stock_variant_skus_count' => fn ($query) => $query->where('stock_quantity', '>', 0),
+            ]);
+        }
         $categories = Category::with('subcategories')->orderBy('sort_order')->get();
 
         // Printful/CJ candidates carry variants the admin never ticked at
