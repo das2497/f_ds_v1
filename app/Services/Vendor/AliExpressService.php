@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Models\AppSetting;
 use App\Models\Product;
 use App\Models\TaxRate;
+use App\Rules\FullName;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -733,11 +734,17 @@ class AliExpressService
                 'sku_attr' => $sku['sku_attr'],
                 // The same delivery option checkout quoted the customer for
                 // (cached): the fastest one for an express order, otherwise
-                // the configured method or the cheapest.
-                'logistics_service_name' => $isExpress
-                    ? $this->deliveryOption($productId, (string) $item['vendor_sku'], $item['quantity'], $shippingAddress['country_code'], express: true)['code'] ?? null
-                    : $this->logisticsServiceName() ?? $this->deliveryOption($productId, (string) $item['vendor_sku'], $item['quantity'], $shippingAddress['country_code'])['code'] ?? null,
+                // the configured method or the cheapest. Only a method
+                // AliExpress offers for this item is sent; with none, the
+                // field is left out and AliExpress picks its default.
+                'logistics_service_name' => $this->deliveryOption($productId, (string) $item['vendor_sku'], $item['quantity'], $shippingAddress['country_code'], express: $isExpress)['code'] ?? null,
             ], fn ($value) => $value !== null);
+        }
+
+        $nameProblem = FullName::problem((string) $shippingAddress['name']);
+
+        if ($nameProblem !== null) {
+            throw new VendorApiException("AliExpress won't accept the recipient name \"{$shippingAddress['name']}\": {$nameProblem} Edit the customer's name on this order, then Force Retry.");
         }
 
         $phoneDigits = preg_replace('/\D+/', '', (string) ($shippingAddress['phone'] ?? ''));

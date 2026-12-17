@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CheckoutStoreTest extends TestCase
@@ -150,5 +151,39 @@ class CheckoutStoreTest extends TestCase
         ])->assertSessionHasErrors('shipping_name')->assertSessionDoesntHaveErrors('phone');
 
         $this->assertSame(0, Order::count());
+    }
+
+    /**
+     * AliExpress wants 2 - 32 characters, so an initial for a last name or
+     * an overlong name fails after payment too.
+     */
+    #[DataProvider('namesAliExpressRejects')]
+    public function test_an_initial_or_overlong_name_is_rejected(string $name): void
+    {
+        Cart::create(['session_id' => 'short-name-session']);
+
+        $this->withCookie('cart_token', 'short-name-session')->post(route('checkout.store'), [
+            'email' => 'customer@example.com',
+            'shipping_name' => $name,
+            'shipping_address_line1' => '123 Main St',
+            'shipping_city' => 'New York',
+            'shipping_state' => 'NY',
+            'shipping_zip' => '10001',
+            'shipping_method' => 'standard',
+        ])->assertSessionHasErrors('shipping_name');
+
+        $this->assertSame(0, Order::count());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function namesAliExpressRejects(): array
+    {
+        return [
+            'last name initial' => ['Nimal T'],
+            'first name initial' => ['N Thissa'],
+            'over 32 characters' => ['Bartholomew Maximilian Montgomery-Smythe'],
+        ];
     }
 }

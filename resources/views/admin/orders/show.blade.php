@@ -370,7 +370,7 @@
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label small" for="edit-shipping-name">Full Name (first and last)</label>
-                                <input type="text" id="edit-shipping-name" name="shipping_name" class="form-control" value="{{ old('shipping_name', $order->shipping_name) }}" maxlength="255" pattern=".*\S\s+\S.*" title="Please enter both a first and a last name." required>
+                                <input type="text" id="edit-shipping-name" name="shipping_name" class="form-control" value="{{ old('shipping_name', $order->shipping_name) }}" maxlength="32" pattern="\s*\S{2,}(\s+\S+)*\s+\S{2,}\s*" title="Please enter a first and a last name, at least 2 characters each (32 max)." required>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label small" for="edit-phone">Phone @unless ($phoneRequired)(optional)@endunless</label>

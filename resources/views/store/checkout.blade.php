@@ -34,7 +34,7 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label small">Full Name <span class="text-muted-slate">(first and last)</span></label>
-                            <input type="text" name="shipping_name" class="form-control" value="{{ old('shipping_name', auth()->user()?->name) }}" placeholder="John Carter" maxlength="255" autocomplete="name" pattern=".*\S\s+\S.*" title="Please enter both a first and a last name." required>
+                            <input type="text" name="shipping_name" class="form-control" value="{{ old('shipping_name', auth()->user()?->name) }}" placeholder="John Carter" maxlength="32" autocomplete="name" pattern="\s*\S{2,}(\s+\S+)*\s+\S{2,}\s*" title="Please enter a first and a last name, at least 2 characters each (32 max)." required>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small">Country</label>

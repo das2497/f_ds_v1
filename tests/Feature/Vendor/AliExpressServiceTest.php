@@ -179,6 +179,54 @@ class AliExpressServiceTest extends TestCase
         });
     }
 
+    public function test_an_order_whose_name_aliexpress_would_reject_fails_with_a_clear_reason_before_ordering(): void
+    {
+        $this->connect();
+        $this->fakeApi(['aliexpress.ds.product.get' => $this->productResponse()]);
+
+        $order = $this->paidOrderFor($this->aliExpressProduct());
+        $order->update(['shipping_name' => 'Nimal T']);
+
+        app(FulfillmentEngine::class)->submitReadyOrders();
+
+        $vendorOrder = $order->vendorOrders()->first();
+        $this->assertSame('failed', $vendorOrder->status);
+        $this->assertStringContainsString('Edit the customer\'s name', $vendorOrder->attempts()->first()->error_message);
+        Http::assertNotSent(fn (Request $request) => ($request['method'] ?? null) === 'aliexpress.ds.order.create');
+    }
+
+    public function test_a_configured_shipping_method_the_item_does_not_offer_is_not_sent_to_aliexpress(): void
+    {
+        $this->connect();
+        AppSetting::set('aliexpress.logistics_service_name', 'CAINIAO_FULFILLMENT_STD');
+        $this->fakeApi([
+            'aliexpress.ds.product.get' => $this->productResponse(),
+            'aliexpress.ds.freight.query' => ['aliexpress_ds_freight_query_response' => ['result' => [
+                'success' => true,
+                'delivery_options' => ['delivery_option_d_t_o' => [
+                    ['code' => 'CAINIAO_STANDARD', 'shipping_fee_cent' => '299', 'max_delivery_days' => 15],
+                ]],
+            ]]],
+            'aliexpress.ds.order.create' => ['aliexpress_ds_order_create_response' => [
+                'result' => ['is_success' => true, 'order_list' => ['number' => [8198352049851315]]],
+            ]],
+        ]);
+
+        app(AliExpressService::class)->createOrder('SHB-1-aliexpress', [
+            ['vendor_sku' => '111', 'quantity' => 1, 'product_id' => '1005001234', 'label' => 'Desk Lamp'],
+        ], ['name' => 'Jane Doe', 'address1' => '1 Main St', 'address2' => null, 'city' => 'Vineland', 'state_code' => 'NJ', 'zip' => '08360', 'country_code' => 'US']);
+
+        Http::assertSent(function (Request $request) {
+            if (($request['method'] ?? null) !== 'aliexpress.ds.order.create') {
+                return false;
+            }
+
+            $place = json_decode($request['param_place_order_request4_open_api_d_t_o'], true);
+
+            return ! array_key_exists('logistics_service_name', $place['product_items'][0]);
+        });
+    }
+
     public function test_an_unlinked_variant_fails_with_a_clear_reason_instead_of_ordering_a_guess(): void
     {
         $this->connect();
