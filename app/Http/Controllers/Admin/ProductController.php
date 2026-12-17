@@ -677,6 +677,63 @@ class ProductController extends Controller
         return back()->with('status', "\"{$label}\" variant was deleted.");
     }
 
+    /**
+     * Marks the ticked variants active or inactive, or deletes them, under
+     * the same rules as doing it one at a time: a product can't lose its
+     * last variant, and an Active product can't be left with no active one.
+     */
+    public function bulkVariants(Request $request, Product $product): RedirectResponse
+    {
+        $validated = $request->validate([
+            'action' => ['required', 'in:activate,deactivate,delete'],
+            'variant_ids' => ['required', 'array'],
+            'variant_ids.*' => ['integer'],
+        ], ['variant_ids.required' => 'Select at least one variant.']);
+
+        $selected = $product->variants()->whereIn('id', $validated['variant_ids'])->get();
+        if ($selected->isEmpty()) {
+            return back()->withErrors(['variants' => 'None of the selected variants belong to this product.']);
+        }
+
+        $count = $selected->count();
+        $noun = Str::plural('variant', $count);
+        $remaining = $product->variants()->whereNotIn('id', $selected->modelKeys());
+
+        if ($validated['action'] === 'delete') {
+            if (! $remaining->exists()) {
+                return back()->withErrors(['variants' => 'Can\'t delete every variant on this product — keep at least one, or delete the product instead.']);
+            }
+
+            $labels = $selected->pluck('option_label');
+            $selected->each->delete();
+
+            AuditLog::record('Product Variant Deleted', "{$count} removed in bulk from \"{$product->title}\" (#{$product->id}): \"".$labels->implode('", "').'"');
+
+            return back()->with('status', "{$count} {$noun} deleted.");
+        }
+
+        $isActive = $validated['action'] === 'activate';
+
+        if (! $isActive && $product->is_active && ! $remaining->where('is_active', true)->exists()) {
+            return back()->withErrors(['variants' => 'An Active product needs at least one active variant — keep one active, or untick the product\'s Active first.']);
+        }
+
+        $product->variants()->whereIn('id', $selected->modelKeys())->update(['is_active' => $isActive]);
+
+        AuditLog::record(
+            $isActive ? 'Product Variant Activated' : 'Product Variant Deactivated',
+            "{$count} in bulk on \"{$product->title}\" (#{$product->id}): \"".$selected->pluck('option_label')->implode('", "').'"'
+        );
+
+        $status = "{$count} {$noun} marked ".($isActive ? 'active.' : 'inactive.');
+
+        if ($warning = $this->deactivateIfUnsellable($product->refresh())) {
+            return back()->with('status', $status)->withErrors(['is_active' => $warning]);
+        }
+
+        return back()->with('status', $status);
+    }
+
     public function edit(Product $product): View
     {
         $product->load('variants', 'vendorProductCandidate', 'aiScore');

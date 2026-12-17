@@ -124,12 +124,23 @@
                 <div class="table-admin p-4 mb-3">
                     <h6 class="mb-3">Variants</h6>
                     <p class="small text-muted-slate">Edit details, replace images, or untick "Active" to stop selling a variant without deleting it. Set "Stock" to "Out of stock" if the vendor runs out — this also blocks any already-placed order for it from being sent to the vendor. Leave "Price" blank to use the shop's retail price above for that variant.</p>
+                    <div class="d-flex align-items-center flex-wrap gap-2 mb-2" style="min-height:31px">
+                        <span class="small text-muted-slate" id="variantBulkHint">Tick variants to change or delete several at once.</span>
+                        <div class="d-none align-items-center flex-wrap gap-2" id="variantBulkActions">
+                            <span class="small fw-semibold" aria-live="polite"><span id="variantBulkCount">0</span> selected</span>
+                            <button type="button" class="btn btn-sm btn-success js-variant-bulk" data-action="activate"><i class="bi bi-check2-circle"></i> Mark active</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary js-variant-bulk" data-action="deactivate"><i class="bi bi-pause-circle"></i> Mark inactive</button>
+                            <button type="button" class="btn btn-sm btn-danger js-variant-bulk" data-action="delete"><i class="bi bi-trash3"></i> Delete selected</button>
+                        </div>
+                    </div>
                     <div class="table-responsive">
                         <table class="table table-admin align-middle mb-0">
-                            <thead><tr><th>Active</th><th>Stock</th><th>Image</th><th>Variant</th><th>Color</th><th>Size</th><th>Internal SKU</th><th>Weight (lb)</th><th>Cost</th><th>Price</th>@if ($product->source_vendor === 'printful')<th>Design</th>@endif<th></th></tr></thead>
+                            <thead><tr><th><input class="form-check-input" type="checkbox" id="variantBulkSelectAll" autocomplete="off" title="Select all variants" aria-label="Select all variants"></th><th>Active</th><th>Stock</th><th>Image</th><th>Variant</th><th>Color</th><th>Size</th><th>Internal SKU</th><th>Weight (lb)</th><th>Cost</th><th>Price</th>@if ($product->source_vendor === 'printful')<th>Design</th>@endif<th></th></tr></thead>
                             <tbody>
                                 @foreach ($product->variants as $variant)
                                     <tr>
+                                        {{-- Belongs to the standalone #variantBulkForm below, not #productForm. --}}
+                                        <td><input class="form-check-input js-variant-bulk-check" type="checkbox" name="variant_ids[]" value="{{ $variant->id }}" form="variantBulkForm" autocomplete="off" aria-label="Select {{ $variant->option_label }}"></td>
                                         <td><input type="checkbox" name="existing_variants[{{ $variant->id }}][is_active]" value="1" @checked($variant->is_active)></td>
                                         <td>
                                             <select name="existing_variants[{{ $variant->id }}][stock_status]" class="form-select form-select-sm" style="width:110px">
@@ -409,6 +420,77 @@
             @method('DELETE')
         </form>
     @endforeach
+
+    {{-- Bulk actions on the ticked variants. Like the delete forms above it
+         sits outside #productForm, so it saves straight away and any unsaved
+         edits in the form are lost — the script warns before that happens. --}}
+    <form id="variantBulkForm" action="{{ route('admin.products.variants.bulk', $product) }}" method="POST" class="d-none">
+        @csrf
+        <input type="hidden" name="action" id="variantBulkAction">
+    </form>
+    <script>
+        (function () {
+            var form = document.getElementById('variantBulkForm');
+            var productForm = document.getElementById('productForm');
+            var all = document.getElementById('variantBulkSelectAll');
+            var actions = document.getElementById('variantBulkActions');
+            var hint = document.getElementById('variantBulkHint');
+            var checks = Array.from(document.querySelectorAll('.js-variant-bulk-check'));
+            var hasUnsavedEdits = false;
+
+            // The bulk checkboxes sit inside #productForm's markup, so their
+            // events bubble through it — only the form's own fields count.
+            ['input', 'change'].forEach(function (type) {
+                productForm.addEventListener(type, function (e) {
+                    if (e.target.form === productForm) {
+                        hasUnsavedEdits = true;
+                    }
+                });
+            });
+
+            function checked() {
+                return checks.filter(function (c) { return c.checked; });
+            }
+
+            function refresh() {
+                var count = checked().length;
+                all.checked = count > 0 && count === checks.length;
+                all.indeterminate = count > 0 && count < checks.length;
+                actions.classList.toggle('d-none', count === 0);
+                actions.classList.toggle('d-flex', count > 0);
+                hint.classList.toggle('d-none', count > 0);
+                document.getElementById('variantBulkCount').textContent = count;
+            }
+
+            all.addEventListener('change', function () {
+                checks.forEach(function (c) { c.checked = all.checked; });
+                refresh();
+            });
+            checks.forEach(function (c) { c.addEventListener('change', refresh); });
+
+            document.querySelectorAll('.js-variant-bulk').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    var action = button.dataset.action;
+                    var count = checked().length;
+                    var noun = count === 1 ? 'variant' : 'variants';
+                    var question = action === 'delete'
+                        ? 'Permanently delete ' + count + ' ' + noun + '? This cannot be undone.'
+                        : 'Mark ' + count + ' ' + noun + ' ' + (action === 'activate' ? 'active' : 'inactive') + '?';
+                    if (hasUnsavedEdits) {
+                        question += '\n\nYour other unsaved changes on this page will be lost — click Cancel and Save Changes first to keep them.';
+                    }
+                    // Only deleting or discarding edits needs a confirmation.
+                    if ((action === 'delete' || hasUnsavedEdits) && !confirm(question)) {
+                        return;
+                    }
+                    document.getElementById('variantBulkAction').value = action;
+                    form.submit();
+                });
+            });
+
+            refresh();
+        })();
+    </script>
 
     @include('admin.products._image-crop-modal')
     @vite(['resources/js/admin-image-crop.js'])

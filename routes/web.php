@@ -121,6 +121,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('/products', [AdminProductController::class, 'store'])->name('products.store');
     Route::get('/products/{product}/edit', [AdminProductController::class, 'edit'])->name('products.edit');
     Route::put('/products/{product}', [AdminProductController::class, 'update'])->name('products.update');
+    Route::post('/products/{product}/variants/bulk', [AdminProductController::class, 'bulkVariants'])->name('products.variants.bulk');
     Route::post('/products/{product}/aliexpress-sync', AliExpressProductSyncController::class)->name('products.aliexpress-sync');
     Route::post('/products/{product}/check-stock', [ProductStockController::class, 'check'])->name('products.check-stock');
     Route::get('/products/{product}/images/download', [AdminProductController::class, 'downloadImage'])->name('products.images.download');
