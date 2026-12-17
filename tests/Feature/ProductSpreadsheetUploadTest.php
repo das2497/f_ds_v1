@@ -148,6 +148,72 @@ class ProductSpreadsheetUploadTest extends TestCase
         $this->assertSame(1, Category::count());
     }
 
+    /**
+     * @return array<string, array<int, array<int, string|float|bool|null>>>
+     */
+    private function manualWorkbookTabs(string $title = 'Handmade Mug', string $sku = 'MUG-1'): array
+    {
+        return [
+            'Products' => [
+                ['ID', 'Title', 'Price', 'Source Vendor', 'Source URL'],
+                ['m1', $title, 20.0, 'manual', null],
+            ],
+            'Variants' => [
+                ['ID', 'Product ID', 'SKU', 'Option Label', 'Cost Price', 'Price'],
+                [null, 'm1', $sku, 'Default', 5.0, 20.0],
+            ],
+        ];
+    }
+
+    public function test_uploading_the_same_manual_rows_again_creates_nothing_new(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs())]);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs())])
+            ->assertSessionHas('status', fn ($status) => str_contains($status, 'Imported 0 draft products (inactive) with 0 variants; 1 were already in the store'));
+
+        $this->assertSame(1, Product::count());
+        $this->assertSame(1, ProductVariant::count());
+    }
+
+    public function test_a_manual_row_matches_an_existing_product_by_title_ignoring_case(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs('Handmade Mug', 'MUG-1'))]);
+
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs('HANDMADE MUG', 'MUG-OTHER'))]);
+
+        $this->assertSame(1, Product::count());
+    }
+
+    public function test_a_manual_row_matches_an_existing_product_by_variant_sku(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs('Handmade Mug', 'MUG-1'))]);
+
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs('Renamed Mug', 'MUG-1'))]);
+
+        $this->assertSame(1, Product::count());
+    }
+
+    public function test_the_same_manual_title_twice_in_one_file_is_imported_once(): void
+    {
+        $tabs = $this->manualWorkbookTabs();
+        $tabs['Products'][] = ['m2', 'Handmade Mug', 20.0, 'manual', null];
+
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($tabs)]);
+
+        $this->assertSame(1, Product::count());
+    }
+
+    public function test_a_manual_row_with_a_new_title_and_sku_is_imported(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs('Handmade Mug', 'MUG-1'))]);
+
+        $this->actingAs($this->admin)->post(route('admin.products.upload-sheet'), ['sheet_file' => $this->xlsx($this->manualWorkbookTabs('Ceramic Bowl', 'BOWL-1'))]);
+
+        $this->assertSame(2, Product::count());
+    }
+
     public function test_a_file_without_a_products_tab_is_rejected_with_a_reason(): void
     {
         $this->actingAs($this->admin)

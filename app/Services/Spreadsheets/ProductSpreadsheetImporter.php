@@ -96,19 +96,19 @@ class ProductSpreadsheetImporter
                 }
 
                 $source = $this->source($row);
-                $seenKey = $source['external_id'] !== null ? "{$source['vendor']}:{$source['external_id']}" : null;
+                $variantRows = $variantsByProduct[$row['id'] ?? ''] ?? [];
+                $seenKey = $source['external_id'] !== null
+                    ? "{$source['vendor']}:{$source['external_id']}"
+                    : 'title:'.Str::lower($title);
 
-                if (($seenKey !== null && isset($seen[$seenKey])) || $this->alreadyImported($source)) {
+                if (isset($seen[$seenKey]) || $this->alreadyImported($source, $title, $variantRows)) {
                     $summary['existing']++;
 
                     continue;
                 }
 
-                if ($seenKey !== null) {
-                    $seen[$seenKey] = true;
-                }
+                $seen[$seenKey] = true;
 
-                $variantRows = $variantsByProduct[$row['id'] ?? ''] ?? [];
                 $product = $this->createProduct($row, $title, $source, $variantRows);
 
                 $createdIds[] = $product->id;
@@ -222,9 +222,15 @@ class ProductSpreadsheetImporter
     }
 
     /**
+     * A vendor row is matched by its vendor item ID or link. A row with no
+     * vendor item ID (a manual product) has nothing that identifies it for
+     * sure, so it also counts as already imported when a manual product
+     * has the same title or one of its variant SKUs is already taken.
+     *
      * @param  array{vendor: string, external_id: string|null, sheet_id: string|null, url: string|null}  $source
+     * @param  array<int, array<string, string>>  $variantRows
      */
-    private function alreadyImported(array $source): bool
+    private function alreadyImported(array $source, string $title, array $variantRows): bool
     {
         if ($source['external_id'] !== null) {
             $ids = array_values(array_unique(array_filter([$source['external_id'], $source['sheet_id']])));
@@ -239,7 +245,25 @@ class ProductSpreadsheetImporter
             }
         }
 
-        return $source['url'] !== null && Product::where('source_url', $source['url'])->exists();
+        if ($source['url'] !== null && Product::where('source_url', $source['url'])->exists()) {
+            return true;
+        }
+
+        if ($source['external_id'] !== null) {
+            return false;
+        }
+
+        $titleExists = Product::where('source_vendor', 'manual')
+            ->whereRaw('LOWER(title) = ?', [Str::lower($title)])
+            ->exists();
+
+        if ($titleExists) {
+            return true;
+        }
+
+        $skus = array_values(array_filter(array_map(fn ($variant) => Str::limit(trim($variant['sku'] ?? ''), 100, ''), $variantRows)));
+
+        return $skus !== [] && ProductVariant::whereIn('sku', $skus)->exists();
     }
 
     /**
