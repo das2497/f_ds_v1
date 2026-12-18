@@ -128,4 +128,22 @@ class CustomPrintControllerTest extends TestCase
         $this->assertSame($designData, $cart->items->first()->design_data);
         $this->assertSame(1, $cart->items->first()->quantity);
     }
+
+    public function test_show_lists_every_product_photo_in_the_gallery(): void
+    {
+        $product = $this->product([
+            'title' => 'Custom Tee',
+            'slug' => 'custom-tee-gallery',
+            'price' => 18,
+            'is_customizable' => true,
+            'images' => ['https://cdn.example.com/front.jpg', 'https://cdn.example.com/back.jpg'],
+        ]);
+
+        $this->get(route('custom-prints.show', $product))
+            ->assertOk()
+            ->assertSee('data-image="https://cdn.example.com/front.jpg"', false)
+            ->assertSee('data-image="https://cdn.example.com/back.jpg"', false)
+            ->assertSee('data-gallery-step="1"', false)
+            ->assertDontSee('pdp-return-badge', false);
+    }
 }

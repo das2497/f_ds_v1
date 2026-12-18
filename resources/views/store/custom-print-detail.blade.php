@@ -65,19 +65,9 @@
     </ol>
   </nav>
 
-  <div class="row g-5">
+  <div class="row gy-5 gx-lg-5">
     <div class="col-lg-6">
-      <div class="pdp-gallery">
-        <div class="pdp-gallery-main" data-gallery-zoom>
-          @if ($images->isNotEmpty())
-            <img src="{{ $images->first() }}" alt="{{ $product->title }}" data-gallery-main decoding="async">
-          @else
-            <div class="ph-icon-wrap" style="width:100%;height:100%" role="img" aria-label="No image available for {{ $product->title }}" data-gallery-main>
-              <i class="bi bi-box-seam" aria-hidden="true"></i>
-            </div>
-          @endif
-        </div>
-      </div>
+      @include('store._product-gallery')
     </div>
 
     <div class="col-lg-6">
@@ -205,6 +195,7 @@
       updatePrice(variant.price);
       updateStockBadge(variant.in_stock);
       updateReferenceImage(variant.image || color.image);
+      showGalleryImage(variant.image || color.image);
       if (submitBtn) submitBtn.disabled = !variant.in_stock;
 
       sizeGroup.querySelectorAll('.js-size-pill').forEach(function (pill) {
