@@ -119,9 +119,47 @@
     </ol>
   </nav>
 
-  <div class="row g-5">
+  <div class="row gy-5 gx-lg-5">
     <div class="col-lg-6">
       <div class="pdp-gallery">
+        <div class="pdp-gallery-stage">
+          <div class="pdp-gallery-main" data-gallery-zoom
+               @if ($images->isNotEmpty()) role="button" tabindex="0" aria-label="View larger image" @endif>
+            @if ($images->isNotEmpty())
+              <img src="{{ $images->first() }}" alt="{{ $product->title }}" data-gallery-main
+                   fetchpriority="high" decoding="async">
+            @else
+              <div class="ph-icon-wrap" style="width:100%;height:100%" role="img" aria-label="No image available for {{ $product->title }}" data-gallery-main>
+                <i class="bi bi-box-seam" aria-hidden="true"></i>
+              </div>
+            @endif
+            @if ($isReturnable)
+              <svg class="pdp-return-badge" viewBox="0 0 100 100" role="img" aria-label="{{ $returnWindow }}-day returns">
+                <defs>
+                  <path id="returnBadgeTop" d="M 17 50 A 33 33 0 0 1 83 50" />
+                  <path id="returnBadgeBottom" d="M 9 50 A 41 41 0 0 0 91 50" />
+                </defs>
+                <circle cx="50" cy="50" r="50" fill="#fff" />
+                <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <g fill="currentColor" font-weight="700" text-anchor="middle">
+                  <text font-size="13"><textPath href="#returnBadgeTop" startOffset="50%">{{ $returnWindow }}-DAY</textPath></text>
+                  <text font-size="13"><textPath href="#returnBadgeBottom" startOffset="50%">RETURNS</textPath></text>
+                  <text x="50" y="59" font-size="26" font-weight="800">{{ $returnWindow }}</text>
+                </g>
+              </svg>
+            @endif
+          </div>
+
+          @if ($images->count() + ($product->video_path ? 1 : 0) > 1)
+            <button type="button" class="pdp-gallery-arrow pdp-gallery-arrow--prev" data-gallery-step="-1" aria-label="Previous image">
+              <i class="bi bi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="pdp-gallery-arrow pdp-gallery-arrow--next" data-gallery-step="1" aria-label="Next image">
+              <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </button>
+          @endif
+        </div>
+
         <div class="pdp-gallery-thumbs" role="group" aria-label="Product image and video thumbnails">
           @foreach ($images as $image)
             <button type="button" class="pdp-gallery-thumb @if ($loop->first) active @endif"
@@ -139,23 +177,6 @@
               <img src="{{ $images->first() }}" alt="Product video thumbnail" loading="lazy" decoding="async">
               <span class="pdp-gallery-thumb__play" aria-hidden="true"><i class="bi bi-play-fill"></i></span>
             </button>
-          @endif
-        </div>
-
-        <div class="pdp-gallery-main" data-gallery-zoom
-             @if ($images->isNotEmpty()) role="button" tabindex="0" aria-label="View larger image" @endif>
-          @if ($images->isNotEmpty())
-            <img src="{{ $images->first() }}" alt="{{ $product->title }}" data-gallery-main
-                 fetchpriority="high" decoding="async">
-          @else
-            <div class="ph-icon-wrap" style="width:100%;height:100%" role="img" aria-label="No image available for {{ $product->title }}" data-gallery-main>
-              <i class="bi bi-box-seam" aria-hidden="true"></i>
-            </div>
-          @endif
-          @if ($isReturnable)
-            <span class="pdp-return-badge">
-              <strong>{{ $returnWindow }}</strong> <span>Day</span> <span>Returns</span>
-            </span>
           @endif
         </div>
       </div>
@@ -529,7 +550,6 @@
     var submitButtons = document.querySelectorAll('[data-buy-button]');
     var message = document.querySelector('[data-variant-message]');
     var selectedColorLabel = document.querySelector('[data-selected-color-label]');
-    var mainImage = document.querySelector('[data-gallery-main]');
     var currentPriceEl = document.querySelector('[data-current-price]');
     var stickyPriceEl = document.querySelector('[data-sticky-price]');
     var comparePriceWrap = document.querySelector('[data-compare-price-wrap]');
@@ -568,8 +588,26 @@
     // show a white product photo) — the image an admin picked for that
     // variant always wins as the main photo.
     function updateGalleryForVariant(variant) {
-      if (variant && variant.image && mainImage && mainImage.tagName === 'IMG') {
-        mainImage.src = variant.image;
+      if (!variant || !variant.image) return;
+      var thumbs = Array.prototype.slice.call(document.querySelectorAll('[data-gallery-thumb]'));
+      var match = thumbs.find(function (t) { return t.dataset.image === variant.image; });
+      var main = document.querySelector('[data-gallery-main]');
+
+      // The video thumb swaps the main <img> for a <video>; clicking an
+      // image thumb swaps it back.
+      if (main && main.tagName === 'VIDEO') {
+        var imageThumb = match || thumbs.find(function (t) { return t.dataset.type === 'image'; });
+        if (imageThumb) imageThumb.click();
+        main = document.querySelector('[data-gallery-main]');
+      }
+      if (!main || main.tagName !== 'IMG') return;
+      main.src = variant.image;
+
+      // A variant photo that isn't in the gallery leaves no thumb highlighted.
+      thumbs.forEach(function (t) { setActive(t, t === match); });
+      if (match) {
+        var strip = match.parentElement;
+        strip.scrollLeft = match.offsetLeft - (strip.clientWidth - match.offsetWidth) / 2;
       }
     }
 

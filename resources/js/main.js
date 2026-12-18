@@ -157,6 +157,12 @@ document.addEventListener("DOMContentLoaded", function () {
       thumb.classList.add("active");
       if (thumb.hasAttribute("aria-pressed")) thumb.setAttribute("aria-pressed", "true");
 
+      // Scrolls only the strip itself — scrollIntoView could move the page.
+      var strip = thumb.closest(".pdp-gallery-thumbs");
+      if (strip) {
+        strip.scrollTo({ left: thumb.offsetLeft - (strip.clientWidth - thumb.offsetWidth) / 2, behavior: "smooth" });
+      }
+
       if (type === "video") {
         var videoSrc = thumb.dataset.video;
         if (!videoSrc) return;
@@ -187,6 +193,20 @@ document.addEventListener("DOMContentLoaded", function () {
         main = img;
       }
       main.src = source;
+    });
+  });
+
+  // PDP gallery previous/next arrows — step through the thumbs, wrapping
+  // around at either end. With no active thumb (a variant photo that isn't
+  // in the gallery) they start from the first/last one.
+  document.querySelectorAll("[data-gallery-step]").forEach(function (arrow) {
+    arrow.addEventListener("click", function () {
+      var thumbs = Array.prototype.slice.call(document.querySelectorAll("[data-gallery-thumb]"));
+      if (!thumbs.length) return;
+      var step = parseInt(arrow.dataset.galleryStep, 10);
+      var current = thumbs.findIndex(function (t) { return t.classList.contains("active"); });
+      var next = current === -1 ? (step > 0 ? 0 : thumbs.length - 1) : (current + step + thumbs.length) % thumbs.length;
+      thumbs[next].click();
     });
   });
 
