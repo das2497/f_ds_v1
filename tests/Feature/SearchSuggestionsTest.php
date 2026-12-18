@@ -222,6 +222,42 @@ class SearchSuggestionsTest extends TestCase
         }
     }
 
+    public function test_it_suggests_categories_and_subcategories_by_name(): void
+    {
+        $lamp = $this->product('Desk Lamp');
+        $lighting = Subcategory::create(['category_id' => $lamp->category_id, 'name' => 'Home Lighting', 'slug' => 'home-lighting']);
+        $lamp->update(['subcategory_id' => $lighting->id]);
+        $home = Category::create(['name' => 'Home & Living', 'slug' => 'home-living', 'icon' => 'bi-house']);
+        $this->product('Wool Blanket', ['category_id' => $home->id]);
+        Category::create(['name' => 'Home Office', 'slug' => 'home-office']);
+
+        $this->getJson(route('search.suggestions', ['q' => 'home']))
+            ->assertJsonPath('categories.0', [
+                'name' => 'Home & Living',
+                'parent' => null,
+                'icon' => 'bi-house',
+                'url' => route('products.index', ['cat' => 'home-living']),
+            ])
+            ->assertJsonPath('categories.1.name', 'Home Lighting')
+            ->assertJsonPath('categories.1.parent', 'Electronics')
+            ->assertJsonPath('categories.1.url', route('products.index', ['cat' => 'electronics', 'sub' => 'home-lighting']))
+            ->assertJsonMissing(['name' => 'Home Office']);
+    }
+
+    public function test_it_suggests_the_categories_of_matching_products(): void
+    {
+        $bedding = Category::create(['name' => 'Bed & Bath', 'slug' => 'bed-bath']);
+        $hidden = Category::create(['name' => 'Hidden', 'slug' => 'hidden', 'is_active' => false]);
+        $this->product('Insulated Curtains', ['category_id' => $bedding->id]);
+        $this->product('Insulated Blinds', ['category_id' => $bedding->id]);
+        $this->product('Insulated Bag', ['category_id' => $hidden->id]);
+
+        $this->getJson(route('search.suggestions', ['q' => 'sul']))
+            ->assertJsonCount(3, 'products')
+            ->assertJsonCount(1, 'categories')
+            ->assertJsonPath('categories.0.name', 'Bed & Bath');
+    }
+
     public function test_the_results_page_shows_corrected_results_and_logs_the_original_search(): void
     {
         $this->product('Desk Lamp');

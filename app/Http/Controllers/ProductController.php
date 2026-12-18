@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Subcategory;
 use App\Services\Analytics\AttributionService;
 use App\Services\Analytics\EventTracker;
+use App\Services\Search\CategorySuggester;
 use App\Services\Search\SpellingCorrector;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
@@ -102,11 +103,11 @@ class ProductController extends Controller
     }
 
     /**
-     * Products for the header search dropdown, matched the same way as the
+     * Products and categories for the header search dropdown, matched the same way as the
      * full results page. Not logged as demand: it runs on every keystroke,
      * so half-typed words would drown out the real searches.
      */
-    public function suggestions(Request $request): JsonResponse
+    public function suggestions(Request $request, CategorySuggester $categories): JsonResponse
     {
         $validated = $request->validate(['q' => ['required', 'string', 'min:2', 'max:100']]);
         $term = $validated['q'];
@@ -121,6 +122,7 @@ class ProductController extends Controller
 
         return response()->json([
             'corrected_term' => $correctedTerm,
+            'categories' => $categories->suggest($correctedTerm ?? $term, $products),
             'products' => $products->map(fn (Product $product) => [
                 'title' => $product->title,
                 'price' => '$'.number_format($product->price, 2),
@@ -142,7 +144,7 @@ class ProductController extends Controller
             ->orderBySearchRelevance($term)
             ->latest()
             ->limit(self::SUGGESTION_LIMIT)
-            ->get(['id', 'slug', 'title', 'price', 'images']);
+            ->get(['id', 'category_id', 'slug', 'title', 'price', 'images']);
     }
 
     public function show(Request $request, Product $product): View|RedirectResponse

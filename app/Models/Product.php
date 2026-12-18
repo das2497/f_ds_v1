@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Search\SearchTerm;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +13,6 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 
 #[Fillable([
     'category_id', 'subcategory_id', 'vendor_product_candidate_id', 'source_vendor', 'source_url',
@@ -110,13 +110,13 @@ class Product extends Model
      */
     public function scopeMatchingSearch(Builder $query, string $term): void
     {
-        foreach (self::searchWords($term) as $word) {
-            $patterns = self::searchPatterns($word);
+        foreach (SearchTerm::words($term) as $word) {
+            $patterns = SearchTerm::patterns($word);
 
             $query->where(fn (Builder $q) => $q
-                ->where(fn (Builder $tq) => self::whereLikeAny($tq, 'title', $patterns))
-                ->orWhereHas('category', fn (Builder $cq) => self::whereLikeAny($cq, 'name', $patterns))
-                ->orWhereHas('subcategory', fn (Builder $sq) => self::whereLikeAny($sq, 'name', $patterns)));
+                ->where(fn (Builder $tq) => SearchTerm::whereLikeAny($tq, 'title', $patterns))
+                ->orWhereHas('category', fn (Builder $cq) => SearchTerm::whereLikeAny($cq, 'name', $patterns))
+                ->orWhereHas('subcategory', fn (Builder $sq) => SearchTerm::whereLikeAny($sq, 'name', $patterns)));
         }
     }
 
@@ -128,7 +128,7 @@ class Product extends Model
      */
     public function scopeOrderBySearchRelevance(Builder $query, string $term): void
     {
-        $patternsPerWord = array_map(self::searchPatterns(...), self::searchWords($term));
+        $patternsPerWord = array_map(SearchTerm::patterns(...), SearchTerm::words($term));
         $allInTitle = implode(' and ', array_map(
             fn (array $patterns) => '('.implode(' or ', array_fill(0, count($patterns), 'title like ?')).')',
             $patternsPerWord,
@@ -138,62 +138,6 @@ class Product extends Model
             "case when title like ? then 0 when {$allInTitle} then 1 else 2 end",
             [trim($term).'%', ...array_merge(...$patternsPerWord)],
         );
-    }
-
-    /**
-     * Symbols on their own ("&", "-") are dropped, so "toys & games" and
-     * "toys games" search alike. Capped to keep very long input cheap.
-     *
-     * @return non-empty-list<string>
-     */
-    private static function searchWords(string $term): array
-    {
-        $words = collect(preg_split('/\s+/u', trim($term)) ?: [])
-            ->filter(fn (string $word) => preg_match('/[\p{L}\p{N}]/u', $word) === 1)
-            ->unique()
-            ->take(8)
-            ->values()
-            ->all();
-
-        return $words ?: [trim($term)];
-    }
-
-    /**
-     * LIKE patterns for one search word. The word itself matches anywhere;
-     * its other form (lamps/lamp, battery/batteries) only at the start of a
-     * word, because a shortened form inside a word matches unrelated ones.
-     *
-     * @return non-empty-list<string>
-     */
-    private static function searchPatterns(string $word): array
-    {
-        $patterns = ['%'.$word.'%'];
-
-        // Not plurals, though Str::singular() would shorten them: "plus"
-        // (plu) would find "plug", and "men" (man) would find "manual".
-        $isSingular = preg_match('/(us|is|ss|^lens|^men)$/i', $word) === 1;
-
-        foreach ([$isSingular ? $word : Str::singular($word), Str::plural($word)] as $form) {
-            if (mb_strlen($form) >= 3 && mb_stripos($form, $word) === false) {
-                $patterns[] = $form.'%';
-                $patterns[] = '% '.$form.'%';
-            }
-        }
-
-        return $patterns;
-    }
-
-    /**
-     * @param  Builder<covariant Model>  $query
-     * @param  non-empty-list<string>  $patterns
-     */
-    private static function whereLikeAny(Builder $query, string $column, array $patterns): void
-    {
-        $query->where(function (Builder $q) use ($column, $patterns) {
-            foreach ($patterns as $pattern) {
-                $q->orWhere($column, 'like', $pattern);
-            }
-        });
     }
 
     /**

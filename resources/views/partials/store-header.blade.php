@@ -65,7 +65,7 @@
           </button>
           <div class="search-suggest d-none" data-search-panel>
             <div class="search-suggest__note d-none" role="status" data-search-note></div>
-            <div id="siteSearchResults" role="listbox" aria-label="Suggested products"></div>
+            <div id="siteSearchResults" role="listbox" aria-label="Search suggestions"></div>
             <button type="submit" class="search-suggest__all" data-search-all></button>
           </div>
         </form>

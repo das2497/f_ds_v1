@@ -148,8 +148,8 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // Header search suggestions — matching products while the shopper types.
-  // Enter without a highlighted product still submits the normal search.
+  // Header search suggestions — matching categories and products while the
+  // shopper types. Enter without a highlighted suggestion still submits the normal search.
   var searchForm = document.querySelector("[data-search-suggest]");
   if (searchForm) {
     var searchInput = searchForm.querySelector("input[name='q']");
@@ -162,14 +162,19 @@ document.addEventListener("DOMContentLoaded", function () {
     var searchRequest = null;
     var activeOption = -1;
 
+    var searchOptions = function () {
+      return Array.from(searchList.querySelectorAll("[role='option']"));
+    };
+
     var setActiveOption = function (index) {
+      var options = searchOptions();
       activeOption = index;
-      Array.from(searchList.children).forEach(function (option, i) {
+      options.forEach(function (option, i) {
         option.setAttribute("aria-selected", i === index ? "true" : "false");
       });
       if (index >= 0) {
-        searchInput.setAttribute("aria-activedescendant", searchList.children[index].id);
-        searchList.children[index].scrollIntoView({ block: "nearest" });
+        searchInput.setAttribute("aria-activedescendant", options[index].id);
+        options[index].scrollIntoView({ block: "nearest" });
       } else {
         searchInput.removeAttribute("aria-activedescendant");
       }
@@ -186,33 +191,64 @@ document.addEventListener("DOMContentLoaded", function () {
     var showSuggestions = function (term, data) {
       var products = data.products;
       var shownTerm = data.corrected_term || term;
-      searchList.replaceChildren.apply(searchList, products.map(function (product, i) {
+      var options = 0;
+      var buildOption = function (url, className, children) {
         var option = document.createElement("a");
-        option.className = "search-suggest__item";
-        option.id = "siteSearchOption" + i;
-        option.href = product.url;
+        option.className = "search-suggest__item " + className;
+        option.id = "siteSearchOption" + options++;
+        option.href = url;
         option.tabIndex = -1;
         option.setAttribute("role", "option");
-
-        var thumb = document.createElement("span");
-        thumb.className = "search-suggest__thumb";
-        if (product.image) {
-          var img = document.createElement("img");
-          img.src = product.image;
-          img.alt = "";
-          img.addEventListener("error", function () { img.remove(); });
-          thumb.appendChild(img);
-        }
-        var title = document.createElement("span");
-        title.className = "search-suggest__title";
-        title.textContent = product.title;
-        var price = document.createElement("span");
-        price.className = "search-suggest__price";
-        price.textContent = product.price;
-
-        option.append(thumb, title, price);
+        option.append.apply(option, children);
         return option;
-      }));
+      };
+      var buildText = function (className, text) {
+        var span = document.createElement("span");
+        span.className = className;
+        span.textContent = text;
+        return span;
+      };
+      var buildGroup = function (label, items) {
+        var group = document.createElement("div");
+        group.className = "search-suggest__group";
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", label);
+        var heading = buildText("search-suggest__heading", label);
+        heading.setAttribute("aria-hidden", "true");
+        group.append.apply(group, [heading].concat(items));
+        return group;
+      };
+
+      var groups = [];
+      if (data.categories.length) {
+        groups.push(buildGroup("Categories", data.categories.map(function (category) {
+          var icon = document.createElement("i");
+          icon.className = "bi " + category.icon;
+          icon.setAttribute("aria-hidden", "true");
+          var children = [icon, buildText("search-suggest__title", category.name)];
+          if (category.parent) children.push(buildText("search-suggest__parent", "in " + category.parent));
+          return buildOption(category.url, "search-suggest__item--category", children);
+        })));
+      }
+      if (products.length) {
+        groups.push(buildGroup("Products", products.map(function (product) {
+          var thumb = document.createElement("span");
+          thumb.className = "search-suggest__thumb";
+          if (product.image) {
+            var img = document.createElement("img");
+            img.src = product.image;
+            img.alt = "";
+            img.addEventListener("error", function () { img.remove(); });
+            thumb.appendChild(img);
+          }
+          return buildOption(product.url, "", [
+            thumb,
+            buildText("search-suggest__title", product.title),
+            buildText("search-suggest__price", product.price),
+          ]);
+        })));
+      }
+      searchList.replaceChildren.apply(searchList, groups);
       var isEmpty = products.length === 0;
       var note = "";
       if (isEmpty) note = "No products match “" + term + "”";
@@ -256,7 +292,7 @@ document.addEventListener("DOMContentLoaded", function () {
     searchInput.addEventListener("focus", loadSuggestions);
     searchInput.addEventListener("keydown", function (e) {
       if (searchPanel.classList.contains("d-none")) return;
-      var count = searchList.children.length;
+      var count = searchOptions().length;
       if (e.key === "Escape") {
         e.preventDefault();
         closeSearch();
@@ -268,7 +304,7 @@ document.addEventListener("DOMContentLoaded", function () {
         setActiveOption(activeOption < 0 ? count - 1 : activeOption - 1);
       } else if (e.key === "Enter" && activeOption >= 0) {
         e.preventDefault();
-        window.location.href = searchList.children[activeOption].href;
+        window.location.href = searchOptions()[activeOption].href;
       }
     });
     document.addEventListener("click", function (e) {
