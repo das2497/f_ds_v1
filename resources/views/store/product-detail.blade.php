@@ -52,7 +52,8 @@
     $canReview = $product->isPurchasedBy(auth()->user());
     $hasReviewed = auth()->check() && $reviews->contains('user_id', auth()->id());
 
-    $metaDescription = StructuredData::excerpt($product->description, 150)
+    $metaDescription = StructuredData::excerpt($product->meta_description, 160)
+        ?: StructuredData::excerpt($product->description, 150)
         ?: $product->title.' — $'.number_format($product->price, 2).' at '.config('store.name').'. Secure Stripe checkout and fast, reliable delivery across the USA.';
 
     $crumbs = [['name' => 'Home', 'url' => route('home')]];

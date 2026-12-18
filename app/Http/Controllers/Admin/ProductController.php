@@ -296,6 +296,7 @@ class ProductController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -337,6 +338,7 @@ class ProductController extends Controller
                 'title' => $validated['title'],
                 'slug' => $this->uniqueSlug($validated['title']),
                 'description' => DescriptionSanitizer::sanitize($validated['description'] ?? null),
+                'meta_description' => $this->normalizeMetaDescription($validated['meta_description'] ?? null),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -371,6 +373,7 @@ class ProductController extends Controller
             'candidate_id' => ['required', 'exists:vendor_product_candidates,id'],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -424,6 +427,7 @@ class ProductController extends Controller
                 'title' => $validated['title'],
                 'slug' => $this->uniqueSlug($validated['title']),
                 'description' => DescriptionSanitizer::sanitize($validated['description'] ?? null),
+                'meta_description' => $this->normalizeMetaDescription($validated['meta_description'] ?? null),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -828,6 +832,7 @@ class ProductController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
+            'meta_description' => ['nullable', 'string', 'max:320'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -895,6 +900,7 @@ class ProductController extends Controller
             $product->update([
                 'title' => $validated['title'],
                 'description' => DescriptionSanitizer::sanitize($validated['description'] ?? null),
+                'meta_description' => $this->normalizeMetaDescription($validated['meta_description'] ?? null),
                 'category_id' => $validated['category_id'],
                 'subcategory_id' => $validated['subcategory_id'] ?? null,
                 'price' => $validated['price'],
@@ -1070,6 +1076,15 @@ class ProductController extends Controller
         }
 
         return $imageUrls;
+    }
+
+    /**
+     * Collapses stray whitespace and line breaks; a blank value is stored as
+     * null so the product page falls back to its shop description.
+     */
+    private function normalizeMetaDescription(?string $metaDescription): ?string
+    {
+        return filled($metaDescription) ? Str::squish($metaDescription) : null;
     }
 
     private function uniqueSlug(string $title): string

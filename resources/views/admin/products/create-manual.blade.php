@@ -47,6 +47,7 @@
                             <label class="form-label small">Shop Description</label>
                             <x-rich-text-editor name="description" id="descriptionField" :rows="5" placeholder="Write a customer-facing description...">{{ old('description') }}</x-rich-text-editor>
                         </div>
+                        @include('admin.products._meta-description-field')
                         <div class="col-md-6">
                             <label class="form-label small">Shop Category</label>
                             <select name="category_id" id="shopCategory" class="form-select" required>
