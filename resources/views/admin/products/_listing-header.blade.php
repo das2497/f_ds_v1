@@ -14,11 +14,19 @@
             var button = document.getElementById('aiListingBtn');
             var form = button.form;
             var status = document.getElementById('aiListingStatus');
-            var fieldNames = ['title', 'slug', 'meta_title', 'meta_description'];
+            var fieldNames = ['title', 'short_description', 'slug', 'meta_title', 'meta_description'];
             var label = button.innerHTML;
 
+            // Looked up on use: these inputs come after this script in the page.
+            function highlightFields() {
+                return Array.from(form.querySelectorAll('[name^="highlights["]'));
+            }
+
             function read() {
-                var values = { description: form.elements.description.value };
+                var values = {
+                    description: form.elements.description.value,
+                    highlights: highlightFields().map(function (field) { return field.value; }),
+                };
                 fieldNames.forEach(function (name) { values[name] = form.elements[name].value; });
                 return values;
             }
@@ -28,6 +36,7 @@
                     form.elements[name].value = values[name];
                     form.elements[name].dispatchEvent(new Event('input', { bubbles: true }));
                 });
+                highlightFields().forEach(function (field, i) { field.value = values.highlights[i] || ''; });
                 form.querySelector('[data-rich-text-editor]').dispatchEvent(new CustomEvent('rte:set-html', { detail: values.description }));
             }
 

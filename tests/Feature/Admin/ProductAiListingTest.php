@@ -121,6 +121,32 @@ class ProductAiListingTest extends TestCase
             && json_decode($request['messages'][1]['content'], true)['specifications'] === [['name' => 'Voltage', 'value' => '5 V']]);
     }
 
+    public function test_it_writes_the_short_description_and_only_usable_highlights(): void
+    {
+        $this->connectAliExpress();
+        $this->fakeApis([
+            'title' => 'USB LED Strip Light',
+            'intro' => 'Soft, even light.',
+            'short_description' => 'Even light for 12 rooms.',
+            'highlights' => ['Runs on <b>5</b> V USB power', 'Lasts 50,000 hours', str_repeat('long ', 17), ['junk'], 'Slim 8mm strip', 'Runs on 5 V USB power', 'Soft even glow', 'One too many'],
+        ]);
+
+        $this->write($this->product())->assertOk()
+            ->assertJsonPath('listing.short_description', 'Even light for 12 rooms.')
+            ->assertJsonPath('listing.highlights', ['Runs on 5 V USB power', 'Slim 8mm strip', 'Soft even glow'])
+            ->assertJsonPath('unverified_numbers', ['12']);
+    }
+
+    public function test_a_missing_short_description_uses_the_intro_and_missing_highlights_stay_empty(): void
+    {
+        $this->connectAliExpress();
+        $this->fakeApis(['title' => 'USB LED Strip Light', 'intro' => 'Soft, even light.']);
+
+        $this->write($this->product())->assertOk()
+            ->assertJsonPath('listing.short_description', 'Soft, even light.')
+            ->assertJsonPath('listing.highlights', []);
+    }
+
     public function test_it_explains_when_aliexpress_is_not_connected(): void
     {
         Http::fake();

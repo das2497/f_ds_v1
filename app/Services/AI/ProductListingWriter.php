@@ -10,8 +10,8 @@ use App\Services\Vendor\AliExpressService;
 use Illuminate\Support\Str;
 
 /**
- * Rewrites a vendor's product data as a shop listing: title, description, URL
- * slug and meta tags. Only suggests text — the admin reviews and saves it.
+ * Rewrites a vendor's product data as a shop listing: title, description, short
+ * description, key benefits, URL slug and meta tags. Only suggests text — the admin reviews and saves it.
  *
  * The model returns the description's parts, not HTML, so every product page
  * gets the same layout. Its facts are checked against the listing too: a made
@@ -31,6 +31,13 @@ class ProductListingWriter
     private const MAX_META_TITLE_LENGTH = 60;
 
     private const MAX_META_DESCRIPTION_LENGTH = 155;
+
+    /** These two match what the product form accepts. */
+    private const MAX_SHORT_DESCRIPTION_LENGTH = 200;
+
+    private const MAX_HIGHLIGHT_LENGTH = 80;
+
+    private const MAX_HIGHLIGHTS = 3;
 
     /** Image-heavy listings can carry pages of boilerplate after the useful part. */
     private const MAX_SOURCE_DESCRIPTION_LENGTH = 6000;
@@ -59,7 +66,7 @@ class ProductListingWriter
      * For a saved product: AliExpress ones are read again from their primary
      * listing, CJ and Printful ones from the details saved with them.
      *
-     * @return array{listing: array{title: string, description: string, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      *
      * @throws VendorApiException with an admin-readable reason
      */
@@ -99,7 +106,7 @@ class ProductListingWriter
      * For a product being added by hand from an AliExpress link.
      *
      * @param  array{options?: array<int, string>|null, category?: string|null, description?: string|null}  $form  what's on the unsaved form
-     * @return array{listing: array{title: string, description: string, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      *
      * @throws VendorApiException with an admin-readable reason
      */
@@ -121,7 +128,7 @@ class ProductListingWriter
      * when it was selected.
      *
      * @param  array{options?: array<int, string>|null, category?: string|null, description?: string|null}  $form  what's on the unsaved form
-     * @return array{listing: array{title: string, description: string, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      *
      * @throws VendorApiException with an admin-readable reason
      */
@@ -215,7 +222,7 @@ class ProductListingWriter
 
     /**
      * @param  array<string, mixed>  $source
-     * @return array{listing: array{title: string, description: string, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      */
     private function write(array $source, ?Product $product = null): array
     {
@@ -233,10 +240,16 @@ class ProductListingWriter
 
         $known = $this->numbersIn(json_encode($source, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-        // A spec row with a number the listing never mentions is made up.
+        // A spec row or benefit with a number the listing never mentions is made up.
+        $hasOnlyKnownNumbers = fn (string $text) => array_diff($this->numbersIn($text), $known) === [];
         $specifications = array_filter(
             $this->pairs($written['specifications'] ?? null, 'name', 'value'),
-            fn (array $row) => array_diff($this->numbersIn($row['value']), $known) === [],
+            fn (array $row) => $hasOnlyKnownNumbers($row['value']),
+        );
+        // Too long is dropped, not cut: half a benefit can change its meaning.
+        $highlights = array_filter(
+            array_unique($this->strings($written['highlights'] ?? null)),
+            fn (string $highlight) => mb_strlen($highlight) <= self::MAX_HIGHLIGHT_LENGTH && $hasOnlyKnownNumbers($highlight),
         );
 
         $listing = [
@@ -248,12 +261,14 @@ class ProductListingWriter
                 $this->strings($written['whats_included'] ?? null),
                 $this->strings($written['good_to_know'] ?? null),
             ),
+            'short_description' => $this->shorten($this->text($written['short_description'] ?? null) ?: $intro, self::MAX_SHORT_DESCRIPTION_LENGTH),
+            'highlights' => array_slice(array_values($highlights), 0, self::MAX_HIGHLIGHTS),
             'slug' => $this->slug($this->text($written['slug'] ?? null) ?: $title, $product),
             'meta_title' => $this->shorten($this->text($written['meta_title'] ?? null) ?: $title, $metaTitleLimit),
             'meta_description' => $this->shorten($this->text($written['meta_description'] ?? null) ?: $intro, self::MAX_META_DESCRIPTION_LENGTH),
         ];
 
-        $prose = implode(' ', [$listing['title'], DescriptionSanitizer::toPlainText($listing['description']), $listing['meta_title'], $listing['meta_description']]);
+        $prose = implode(' ', [$listing['title'], DescriptionSanitizer::toPlainText($listing['description']), $listing['short_description'], $listing['meta_title'], $listing['meta_description']]);
 
         return [
             'listing' => $listing,
@@ -375,6 +390,9 @@ class ProductListingWriter
     {
         $titleLimit = self::MAX_TITLE_LENGTH;
         $metaDescriptionLimit = self::MAX_META_DESCRIPTION_LENGTH;
+        $shortDescriptionLimit = self::MAX_SHORT_DESCRIPTION_LENGTH;
+        $highlightLimit = self::MAX_HIGHLIGHT_LENGTH;
+        $highlightCount = self::MAX_HIGHLIGHTS;
 
         return <<<PROMPT
             You are a senior ecommerce copywriter for a US online store. You
@@ -407,6 +425,8 @@ class ProductListingWriter
             {
               "title": "<clear product name plus its one or two most useful details, at most {$titleLimit} characters>",
               "intro": "<2-3 sentences: what it is, who it's for, the main benefit>",
+              "short_description": "<one or two complete sentences shown under the title, the main benefit, at most {$shortDescriptionLimit} characters; don't repeat the intro word for word>",
+              "highlights": ["<one concrete benefit, 3-8 words, no full stop, at most {$highlightLimit} characters>"],
               "features": [{"title": "<2-4 words>", "text": "<one sentence on why it matters>"}],
               "specifications": [{"name": "<e.g. Material>", "value": "<as given>"}],
               "whats_included": ["<item, only if the data states package contents; else leave the array empty>"],
@@ -415,7 +435,8 @@ class ProductListingWriter
               "meta_title": "<main search phrase first, at most {$metaTitleLimit} characters, without the store name>",
               "meta_description": "<one or two complete sentences with the main benefit, 120-{$metaDescriptionLimit} characters>"
             }
-            Give 4-6 features. List every specification useful to a shopper, and
+            Give exactly {$highlightCount} highlights, each a different benefit and the
+            strongest reasons to buy. Give 4-6 features. List every specification useful to a shopper, and
             skip supplier trivia such as origin codes or "high-concerned chemical".
             PROMPT;
     }
