@@ -59,6 +59,26 @@ class ProductListPageTest extends TestCase
             ->viewData('products')->pluck('title')->all();
     }
 
+    public function test_designs_the_sync_could_not_tell_apart_are_flagged_until_resolved(): void
+    {
+        $cups = $this->product('Cups', ['source_vendor' => 'aliexpress']);
+        $this->product('Lamp');
+        $order = $this->orderFor($cups);
+        $order->items()->update(['source_vendor' => 'aliexpress']);
+        $pages = [route('admin.products'), route('admin.products.edit', $cups), route('admin.orders.show', $order)];
+
+        foreach ($pages as $page) {
+            $this->get($page)->assertOk()->assertDontSee('bi-images"></i> Check', false);
+        }
+
+        $cups->variants()->toBase()->update(['design_uncertain_since' => now()]);
+
+        foreach ($pages as $page) {
+            $this->get($page)->assertOk()->assertSee('bi-images"></i> Check', false);
+        }
+        $this->assertSame(['Cups'], $this->titles(['issue' => 'check_design']));
+    }
+
     public function test_the_list_can_be_filtered(): void
     {
         $category = Category::create(['name' => 'Kitchen', 'slug' => 'kitchen']);

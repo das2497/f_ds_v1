@@ -82,6 +82,12 @@
             <a href="{{ route('admin.products', ['stock' => 'api_error']) }}" class="btn btn-sm btn-danger">Show</a>
         </div>
     @endif
+    @if ($uncertainDesignCount)
+        <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span><i class="bi bi-images me-1"></i> <strong>{{ $uncertainDesignCount }}</strong> {{ Str::plural('product', $uncertainDesignCount) }} with designs the AliExpress sync couldn't tell apart — check the design before paying for their orders.</span>
+            <a href="{{ route('admin.products', ['issue' => 'check_design']) }}" class="btn btn-sm btn-warning">Show</a>
+        </div>
+    @endif
     @if ($readyIds->isNotEmpty())
         <div class="alert alert-success d-flex justify-content-between align-items-center flex-wrap gap-2">
             <span><i class="bi bi-check-circle-fill me-1"></i> <strong>{{ $readyIds->count() }}</strong> auto-deactivated {{ Str::plural('product', $readyIds->count()) }} available again — activate when you're ready.</span>
@@ -346,6 +352,9 @@
                                 <div class="mt-1"><span class="badge rounded-pill" style="background:#E2E8F0;color:#334155">Not found at source</span></div>
                             @elseif ($product->stock_check_error)
                                 <div class="mt-1"><span class="badge rounded-pill" style="background:#FEE2E2;color:#B91C1C" title="{{ $product->stock_check_error }}">Can't check stock</span></div>
+                            @endif
+                            @if ($product->uncertain_designs_count)
+                                <div class="mt-1"><span class="badge rounded-pill" style="background:#FEF3C7;color:#92400E"><i class="bi bi-images"></i> Check design ({{ $product->uncertain_designs_count }})</span></div>
                             @endif
                             @if ($autoReason && ! $isReady && $product->auto_deactivated_at)
                                 <div class="pl-stock-note text-muted-slate" title="{{ $product->auto_deactivated_at }}">{{ $product->auto_deactivated_at->diffForHumans() }}</div>

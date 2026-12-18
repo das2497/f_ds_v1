@@ -50,6 +50,13 @@
         </div>
     @endif
 
+    @if ($uncertainDesignCount = $product->variants->whereNotNull('design_uncertain_since')->count())
+        <div class="alert alert-warning small">
+            <div class="fw-semibold">{{ $uncertainDesignCount }} {{ Str::plural('variant', $uncertainDesignCount) }} marked "Check design" below.</div>
+            <div>AliExpress has several designs with the same name, and the photos couldn't tell which one is ours. Check the design on AliExpress before paying for an order. To clear this, give the variant the same photo AliExpress shows for that design, then sync again.</div>
+        </div>
+    @endif
+
     <form action="{{ route('admin.products.update', $product) }}" method="POST" enctype="multipart/form-data" id="productForm">
         @csrf
         @method('PUT')
@@ -228,6 +235,9 @@
                                         </td>
                                         <td>
                                             <input type="text" name="existing_variants[{{ $variant->id }}][option_label]" class="form-control form-control-sm" value="{{ $variant->option_label }}" required>
+                                            @if ($variant->design_uncertain_since)
+                                                <span class="badge rounded-pill mt-1" style="background:#FEF3C7;color:#92400E" title="Since {{ $variant->design_uncertain_since }}"><i class="bi bi-images"></i> Check design</span>
+                                            @endif
                                         </td>
                                         <td><input type="text" name="existing_variants[{{ $variant->id }}][color]" class="form-control form-control-sm" value="{{ $variant->color }}" style="width:90px"></td>
                                         <td><input type="text" name="existing_variants[{{ $variant->id }}][size]" class="form-control form-control-sm" value="{{ $variant->size }}" style="width:90px"></td>

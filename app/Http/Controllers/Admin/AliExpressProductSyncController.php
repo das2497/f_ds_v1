@@ -54,6 +54,10 @@ class AliExpressProductSyncController extends Controller
             $message .= ' Out of stock: '.implode(', ', $summary['out_of_stock']).'.';
         }
 
+        if ($summary['uncertain'] !== []) {
+            $message .= ' Check the design before paying for orders of these — AliExpress has several designs with the same name, and the photos couldn\'t tell which one is ours: '.implode('; ', $summary['uncertain']).'.';
+        }
+
         AuditLog::record('Product Synced from AliExpress', "\"{$product->title}\" (#{$product->id}): {$message}");
 
         $redirect = back()->with('status', $message);

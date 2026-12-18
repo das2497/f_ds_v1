@@ -106,6 +106,9 @@
                                         <div>
                                             {{ $item->product_title }}
                                             @if ($item->variant_option_label)<br><span class="small text-muted-slate">{{ $item->variant_option_label }}</span>@endif
+                                            @if ($item->source_vendor === 'aliexpress' && $item->variant?->design_uncertain_since)
+                                                <div class="small mt-1" style="color:#92400E"><i class="bi bi-images"></i> Check that the AliExpress order has this design before paying — several there share its name.</div>
+                                            @endif
                                         </div>
                                     </div>
                                 </td>

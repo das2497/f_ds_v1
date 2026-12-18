@@ -48,6 +48,7 @@ class ProductController extends Controller
         'no_category' => 'No category',
         'no_photos' => 'No photos',
         'no_variants' => 'No active variants',
+        'check_design' => 'Check AliExpress design',
     ];
 
     public const STOCK = [
@@ -113,7 +114,7 @@ class ProductController extends Controller
 
         [, $column, $direction] = self::SORTS[$sort];
         $products = $matching
-            ->withCount('variants')
+            ->withCount(['variants', 'variants as uncertain_designs_count' => fn (Builder $variant) => $variant->whereNotNull('design_uncertain_since')])
             ->withSum(['variants as stock_total' => fn (Builder $variant) => $variant->where('is_active', true)], 'stock_quantity')
             ->when($filters['status'], fn (Builder $query, string $status) => $query->where('is_active', $status === 'active'))
             ->orderBy($column, $direction)
@@ -141,7 +142,9 @@ class ProductController extends Controller
             ->groupBy('auto_deactivated_reason')
             ->pluck('total', 'auto_deactivated_reason');
 
-        return view('admin.products.index', compact('products', 'filters', 'categories', 'sort', 'perPage', 'statusCounts', 'sheetImport', 'autoDeactivate', 'stockOutages', 'readyIds', 'autoDeactivatedCounts'));
+        $uncertainDesignCount = Product::whereHas('variants', fn (Builder $variant) => $variant->whereNotNull('design_uncertain_since'))->count();
+
+        return view('admin.products.index', compact('uncertainDesignCount', 'products', 'filters', 'categories', 'sort', 'perPage', 'statusCounts', 'sheetImport', 'autoDeactivate', 'stockOutages', 'readyIds', 'autoDeactivatedCounts'));
     }
 
     /**
@@ -179,6 +182,7 @@ class ProductController extends Controller
             'no_category' => $query->whereNull('category_id'),
             'no_photos' => $query->where(fn (Builder $q) => $q->whereNull('images')->orWhereJsonLength('images', 0)),
             'no_variants' => $query->whereDoesntHave('variants', fn (Builder $variant) => $variant->where('is_active', true)),
+            'check_design' => $query->whereHas('variants', fn (Builder $variant) => $variant->whereNotNull('design_uncertain_since')),
             default => null,
         };
     }

@@ -12,6 +12,7 @@ use App\Models\ProductVariantSourceSku;
 use App\Models\TaxRate;
 use App\Rules\FullName;
 use App\Services\Html\DescriptionSanitizer;
+use App\Services\Images\ImageFingerprint;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -37,9 +38,13 @@ use Illuminate\Support\Str;
  */
 class AliExpressService
 {
+    private const SHIPS_FROM = '/ship(s|ping)?\s*from/i';
+
     private const GATEWAY = 'https://api-sg.aliexpress.com';
 
     private const TOKEN_SETTING = 'aliexpress.token';
+
+    public function __construct(private readonly ImageFingerprint $fingerprint) {}
 
     public function credentialsConfigured(): bool
     {
@@ -369,7 +374,7 @@ class AliExpressService
      * Throws only when no listing could be read: productMissing when every
      * one is delisted, otherwise the first other failure.
      *
-     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, price_changes: array<int, string>, shipping: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>, sources: array<int, string>, switched: array<int, string>}
+     * @return array{matched: int, unmatched: array<int, string>, cost_changes: array<int, string>, price_changes: array<int, string>, shipping: array<int, string>, out_of_stock: array<int, string>, available: array<int, string>, sources: array<int, string>, switched: array<int, string>, uncertain: array<int, string>}
      */
     public function syncProductVariants(Product $product, bool $checkAllSources = false): array
     {
@@ -385,6 +390,7 @@ class AliExpressService
         $marginPercent = PricingSettingsController::profitMarginPercent();
         $listings = [];
         $failures = [];
+        $uncertainIds = [];
         $summary = [
             'matched' => 0,
             'unmatched' => [],
@@ -395,6 +401,7 @@ class AliExpressService
             'available' => [],
             'sources' => [],
             'switched' => [],
+            'uncertain' => [],
         ];
 
         foreach ($sources as $source) {
@@ -422,7 +429,12 @@ class AliExpressService
 
             foreach ($variants as $variant) {
                 $knownSku = $knownSkus->first(fn (ProductVariantSourceSku $mapping) => $mapping->product_variant_id === $variant->id && $mapping->product_source_id === $source->id)?->vendor_sku;
-                $sku = $this->matchSku($knownSku, [$variant->color, $variant->size, $variant->option_label], $listing['skus'], $variants->count());
+                $sku = $this->matchSku($variant, $knownSku, $listing['skus'], $variants->count(), $isUncertain);
+
+                if ($isUncertain) {
+                    $uncertainIds[] = $variant->id;
+                    $summary['uncertain'][] = "{$variant->option_label} ({$source->label()})";
+                }
 
                 if ($sku === null) {
                     continue;
@@ -453,6 +465,8 @@ class AliExpressService
 
             throw $missing->count() === count($failures) ? $missing->first() : collect($failures)->diffKeys($missing)->first();
         }
+
+        $this->saveUncertainDesigns($variants, $uncertainIds, checkedEveryListing: count($listings) === $sources->count());
 
         $firstSkus = collect(reset($listings)['skus']);
         $distinguishing = $this->distinguishingOptionNames($firstSkus->all());
@@ -532,6 +546,25 @@ class AliExpressService
     }
 
     /**
+     * Keeps the admin's "Check design" warnings current. One is only lifted
+     * once every listing was checked, since a listing that was skipped or
+     * unreachable may be the one that raised it.
+     *
+     * Written past the model events: the Google Sheet doesn't show this.
+     *
+     * @param  Collection<int, ProductVariant>  $variants
+     * @param  array<int, int>  $uncertainIds
+     */
+    private function saveUncertainDesigns(Collection $variants, array $uncertainIds, bool $checkedEveryListing): void
+    {
+        ProductVariant::whereKey($uncertainIds)->whereNull('design_uncertain_since')->toBase()->update(['design_uncertain_since' => now()]);
+
+        if ($checkedEveryListing) {
+            ProductVariant::whereKey($variants->modelKeys())->whereKeyNot($uncertainIds)->whereNotNull('design_uncertain_since')->toBase()->update(['design_uncertain_since' => null]);
+        }
+    }
+
+    /**
      * Only options that actually tell this product's SKUs apart are
      * matched on: one every SKU shares (a single "Color: Black") never
      * appears in our variant names, and "Ships From" is a warehouse
@@ -543,31 +576,38 @@ class AliExpressService
      * abbreviations; failing that, on our value appearing as a whole word
      * of the custom name.
      *
-     * @param  array<int, ?string>  $localValues
+     * When several designs carry the matched name, the variant's photo
+     * decides (see pickDesign()). $isUncertain reports that it couldn't: an
+     * existing link is then kept as it is, and a new one isn't guessed.
+     *
      * @param  array<int, array<string, mixed>>  $skus
      * @return array<string, mixed>|null
      */
-    private function matchSku(?string $currentSkuId, array $localValues, array $skus, int $localVariantCount): ?array
+    private function matchSku(ProductVariant $variant, ?string $currentSkuId, array $skus, int $localVariantCount, ?bool &$isUncertain = null): ?array
     {
-        if (filled($currentSkuId)) {
-            foreach ($skus as $sku) {
-                if ($sku['sku_id'] === $currentSkuId) {
-                    return $sku;
-                }
-            }
-        }
+        $isUncertain = false;
 
         if ($skus === []) {
             return null;
         }
 
         $distinguishing = $this->distinguishingOptionNames($skus);
+        $current = filled($currentSkuId) ? collect($skus)->firstWhere('sku_id', $currentSkuId) : null;
 
-        if ($distinguishing === [] && $localVariantCount === 1) {
-            return $this->bestOffer($skus);
+        if ($current !== null) {
+            $sameName = array_values(array_filter($skus, fn ($sku) => $this->optionKey($sku, $distinguishing) === $this->optionKey($current, $distinguishing)));
+            $design = $this->pickDesign($variant, $sameName, $isUncertain);
+
+            return $design === null || in_array($current, $design, true) ? $current : $this->bestOffer($design);
         }
 
-        $tokens = collect($localValues)
+        if ($distinguishing === [] && $localVariantCount === 1) {
+            $design = $this->pickDesign($variant, $skus, $isUncertain);
+
+            return $design ? $this->bestOffer($design) : null;
+        }
+
+        $tokens = collect([$variant->color, $variant->size, $variant->option_label])
             ->filter(fn ($value) => filled($value))
             ->flatMap(fn ($value) => [(string) $value, ...preg_split('~\s*(?:\s/\s|,|\(|\))\s*~', (string) $value)])
             ->flatMap(fn ($value) => [$this->normalizeOption($value), $this->normalizeOption($value, foldSizes: false)])
@@ -596,7 +636,9 @@ class AliExpressService
             $groups = collect($candidates)->groupBy(fn ($sku) => $this->optionKey($sku, $distinguishing));
 
             if ($groups->count() === 1) {
-                return $this->bestOffer($groups->first()->all());
+                $design = $this->pickDesign($variant, $groups->first()->all(), $isUncertain);
+
+                return $design ? $this->bestOffer($design) : null;
             }
 
             if ($groups->count() > 1) {
@@ -608,6 +650,45 @@ class AliExpressService
     }
 
     /**
+     * Sellers often give several designs the same name ("paper cups" three
+     * times), leaving only the photo to tell them apart. Of SKUs that share
+     * a name, returns those of the design shown in the variant's photo:
+     * more than one when they differ only by warehouse. Null, with
+     * $isUncertain set, when the photos don't settle it.
+     *
+     * @param  array<int, array<string, mixed>>  $skus
+     * @return array<int, array<string, mixed>>|null
+     */
+    private function pickDesign(ProductVariant $variant, array $skus, ?bool &$isUncertain): ?array
+    {
+        $designs = collect($skus)->groupBy(fn ($sku) => $this->designKey($sku));
+
+        if ($designs->count() === 1) {
+            return $skus;
+        }
+
+        $match = $this->fingerprint->match($variant->image, $designs->map(fn ($design) => $design->first()['image'])->all());
+        $isUncertain = $match === null;
+
+        return $isUncertain ? null : $designs[$match]->all();
+    }
+
+    /**
+     * What a SKU is apart from its warehouse: its photo and every option's
+     * standard value, which differ between designs even when the seller's
+     * names for them don't.
+     */
+    private function designKey(array $sku): string
+    {
+        return collect($sku['properties'])
+            ->reject(fn ($property) => preg_match(self::SHIPS_FROM, $property['name']))
+            ->map(fn ($property) => $property['name'].'='.$this->normalizeOption($property['value']))
+            ->sort()
+            ->push('photo='.basename((string) parse_url((string) $sku['image'], PHP_URL_PATH)))
+            ->implode('|');
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $skus
      * @return array<int, string>
      */
@@ -616,7 +697,7 @@ class AliExpressService
         return collect($skus)
             ->flatMap(fn ($sku) => $sku['properties'])
             ->groupBy('name')
-            ->filter(fn ($properties, $name) => ! preg_match('/ship(s|ping)?\s*from/i', (string) $name)
+            ->filter(fn ($properties, $name) => ! preg_match(self::SHIPS_FROM, (string) $name)
                 && $properties->map(fn ($property) => $this->normalizeOption($property['label']))->unique()->count() > 1)
             ->keys()
             ->map(fn ($name) => (string) $name)

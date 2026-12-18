@@ -17,6 +17,7 @@ use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AliExpressServiceTest extends TestCase
@@ -318,6 +319,134 @@ class AliExpressServiceTest extends TestCase
         $variant->update(['size' => 'Pack of 10']);
         app(AliExpressService::class)->syncProductVariants($product);
         $this->assertSame('Pack of 10', $variant->refresh()->size);
+    }
+
+    /**
+     * A striped photo whose pattern depends on $seed, as a JPEG of the
+     * given width.
+     */
+    private function photo(int $seed, int $width = 400): string
+    {
+        $image = imagecreatetruecolor(400, 400);
+        mt_srand($seed);
+
+        for ($block = 0; $block < 64; $block++) {
+            $color = (int) imagecolorallocate($image, mt_rand(0, 255), mt_rand(0, 255), mt_rand(0, 255));
+            imagefilledrectangle($image, ($block % 8) * 50, intdiv($block, 8) * 50, ($block % 8) * 50 + 49, intdiv($block, 8) * 50 + 49, $color);
+        }
+
+        ob_start();
+        imagejpeg(imagescale($image, $width), null, 75);
+
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * Two "paper cups" designs at different prices, told apart only by
+     * their photos, and the variants selling them.
+     *
+     * @param  array<string, string>  $photos  photo contents by host/name
+     */
+    private function sameNamedDesigns(array $photos, ?string $linkedSku): Product
+    {
+        $this->connect();
+        $response = $this->productResponse();
+        $response['aliexpress_ds_product_get_response']['result']['ae_item_sku_info_dtos']['ae_item_sku_info_d_t_o'] = array_map(fn (array $sku) => [
+            'sku_id' => $sku[0], 'sku_attr' => "14:{$sku[1]}#paper cups", 'offer_sale_price' => $sku[2], 'sku_available_stock' => 9,
+            'ae_sku_property_dtos' => ['ae_sku_property_d_t_o' => [
+                ['sku_property_name' => 'Color', 'sku_property_value' => $sku[1], 'property_value_definition_name' => 'paper cups', 'sku_image' => "https://ae01.test/{$sku[1]}.jpg"],
+                ['sku_property_name' => 'Capacity', 'sku_property_value' => $sku[3]],
+            ]],
+        ], [['301', 'red', '2.00', '10pcs'], ['302', 'black', '3.00', '10pcs'], ['303', 'red', '4.00', '30pcs'], ['304', 'black', '5.00', '30pcs']]);
+
+        Http::fake(function (Request $request) use ($response, $photos) {
+            foreach ($photos as $name => $contents) {
+                if (str_ends_with($request->url(), $name)) {
+                    return Http::response($contents);
+                }
+            }
+
+            return ($request['method'] ?? null) === 'aliexpress.ds.product.get'
+                ? Http::response($response)
+                : Http::response(['error_response' => ['code' => 'NotFaked', 'msg' => 'x']], str_contains($request->url(), '.jpg') ? 404 : 200);
+        });
+
+        $product = $this->aliExpressProduct($linkedSku);
+        $product->variants->first()->update(['option_label' => 'paper cups / 10pcs', 'color' => 'paper cups', 'size' => null, 'image' => 'https://shop.test/ours.jpg']);
+
+        return $product;
+    }
+
+    public function test_designs_sharing_a_name_are_linked_by_photo(): void
+    {
+        $product = $this->sameNamedDesigns(['red.jpg' => $this->photo(1), 'black.jpg' => $this->photo(2), 'ours.jpg' => $this->photo(2, 300)], null);
+
+        $summary = app(AliExpressService::class)->syncProductVariants($product);
+
+        // Not the cheaper design of the same name.
+        $this->assertSame('302', $product->variants()->first()->vendor_sku);
+        $this->assertSame([], $summary['uncertain']);
+    }
+
+    public function test_a_link_to_the_wrong_design_of_the_same_name_is_corrected(): void
+    {
+        $product = $this->sameNamedDesigns(['red.jpg' => $this->photo(1), 'black.jpg' => $this->photo(2), 'ours.jpg' => $this->photo(2, 300)], '301');
+
+        $product->variants()->toBase()->update(['design_uncertain_since' => now()]);
+
+        app(AliExpressService::class)->syncProductVariants($product);
+
+        $this->assertSame('302', $product->variants()->first()->vendor_sku);
+        $this->assertNull($product->variants()->first()->design_uncertain_since);
+        $this->assertDatabaseHas('product_variant_source_skus', ['vendor_sku' => '302']);
+        $this->assertDatabaseMissing('product_variant_source_skus', ['vendor_sku' => '301']);
+    }
+
+    /**
+     * @param  array<string, int>  $seeds
+     */
+    #[DataProvider('inconclusivePhotos')]
+    public function test_a_design_is_never_guessed_when_the_photos_do_not_settle_it(array $seeds): void
+    {
+        $product = $this->sameNamedDesigns(array_map(fn (int $seed) => $this->photo($seed), $seeds), null);
+
+        $summary = app(AliExpressService::class)->syncProductVariants($product);
+
+        $this->assertNull($product->variants()->first()->vendor_sku);
+        $this->assertCount(1, $summary['uncertain']);
+        $this->assertNotNull($product->variants()->first()->design_uncertain_since);
+
+        // An existing link is kept, and reported, rather than dropped.
+        $product->variants()->first()->sourceSkus()->create(['product_source_id' => $product->sources()->first()->id, 'vendor_sku' => '301', 'stock_quantity' => 1]);
+        $summary = app(AliExpressService::class)->syncProductVariants($product);
+
+        $this->assertSame('301', $product->variants()->first()->vendor_sku);
+        $this->assertCount(1, $summary['uncertain']);
+    }
+
+    public function test_a_design_warning_stays_while_a_listing_could_not_be_checked(): void
+    {
+        $product = $this->sameNamedDesigns(['red.jpg' => $this->photo(1), 'black.jpg' => $this->photo(2), 'ours.jpg' => $this->photo(2, 300)], null);
+        app(AliExpressService::class)->sourcesFor($product);
+        $product->sources()->create(['url' => 'https://www.aliexpress.com/item/1005009999.html', 'external_id' => '1005009999', 'priority' => 2]);
+        $product->variants()->toBase()->update(['design_uncertain_since' => now()]);
+
+        // The primary covers every variant, so the backup isn't asked.
+        app(AliExpressService::class)->syncProductVariants($product);
+
+        $this->assertNotNull($product->variants()->first()->design_uncertain_since);
+    }
+
+    /**
+     * @return array<string, array{array<string, int>}>
+     */
+    public static function inconclusivePhotos(): array
+    {
+        return [
+            'both designs look like ours' => [['red.jpg' => 1, 'black.jpg' => 1, 'ours.jpg' => 1]],
+            'neither design looks like ours' => [['red.jpg' => 1, 'black.jpg' => 2, 'ours.jpg' => 3]],
+            'a photo cannot be downloaded' => [['red.jpg' => 1, 'ours.jpg' => 1]],
+        ];
     }
 
     public function test_syncing_saves_quantities_and_reports_a_delisted_product_as_missing(): void

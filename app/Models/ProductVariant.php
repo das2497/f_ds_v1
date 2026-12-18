@@ -23,6 +23,7 @@ class ProductVariant extends Model
             'design_data' => 'array',
             'stock_quantity' => 'integer',
             'is_active' => 'boolean',
+            'design_uncertain_since' => 'datetime',
         ];
     }
 
