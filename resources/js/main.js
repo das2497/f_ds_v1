@@ -148,6 +148,137 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  // Header search suggestions — matching products while the shopper types.
+  // Enter without a highlighted product still submits the normal search.
+  var searchForm = document.querySelector("[data-search-suggest]");
+  if (searchForm) {
+    var searchInput = searchForm.querySelector("input[name='q']");
+    var searchPanel = searchForm.querySelector("[data-search-panel]");
+    var searchList = searchPanel.querySelector("[role='listbox']");
+    var searchNote = searchPanel.querySelector("[data-search-note]");
+    var searchAll = searchPanel.querySelector("[data-search-all]");
+    var searchCache = new Map();
+    var searchTimer = null;
+    var searchRequest = null;
+    var activeOption = -1;
+
+    var setActiveOption = function (index) {
+      activeOption = index;
+      Array.from(searchList.children).forEach(function (option, i) {
+        option.setAttribute("aria-selected", i === index ? "true" : "false");
+      });
+      if (index >= 0) {
+        searchInput.setAttribute("aria-activedescendant", searchList.children[index].id);
+        searchList.children[index].scrollIntoView({ block: "nearest" });
+      } else {
+        searchInput.removeAttribute("aria-activedescendant");
+      }
+    };
+
+    var closeSearch = function () {
+      clearTimeout(searchTimer);
+      if (searchRequest) searchRequest.abort();
+      searchPanel.classList.add("d-none");
+      searchInput.setAttribute("aria-expanded", "false");
+      setActiveOption(-1);
+    };
+
+    var showSuggestions = function (term, data) {
+      var products = data.products;
+      var shownTerm = data.corrected_term || term;
+      searchList.replaceChildren.apply(searchList, products.map(function (product, i) {
+        var option = document.createElement("a");
+        option.className = "search-suggest__item";
+        option.id = "siteSearchOption" + i;
+        option.href = product.url;
+        option.tabIndex = -1;
+        option.setAttribute("role", "option");
+
+        var thumb = document.createElement("span");
+        thumb.className = "search-suggest__thumb";
+        if (product.image) {
+          var img = document.createElement("img");
+          img.src = product.image;
+          img.alt = "";
+          img.addEventListener("error", function () { img.remove(); });
+          thumb.appendChild(img);
+        }
+        var title = document.createElement("span");
+        title.className = "search-suggest__title";
+        title.textContent = product.title;
+        var price = document.createElement("span");
+        price.className = "search-suggest__price";
+        price.textContent = product.price;
+
+        option.append(thumb, title, price);
+        return option;
+      }));
+      var isEmpty = products.length === 0;
+      var note = "";
+      if (isEmpty) note = "No products match “" + term + "”";
+      else if (data.corrected_term) note = "Showing results for “" + shownTerm + "”";
+      searchNote.textContent = note;
+      searchNote.classList.toggle("d-none", !note);
+      searchAll.textContent = "See all results for “" + shownTerm + "”";
+      searchAll.classList.toggle("d-none", isEmpty);
+      searchPanel.classList.remove("d-none");
+      searchInput.setAttribute("aria-expanded", "true");
+      setActiveOption(-1);
+    };
+
+    var loadSuggestions = function () {
+      var term = searchInput.value.trim();
+      clearTimeout(searchTimer);
+      if (searchRequest) searchRequest.abort();
+      if (term.length < 2) return closeSearch();
+      if (searchCache.has(term)) return showSuggestions(term, searchCache.get(term));
+
+      searchTimer = setTimeout(function () {
+        var request = new AbortController();
+        searchRequest = request;
+        fetch(searchForm.dataset.searchSuggest + "?q=" + encodeURIComponent(term), {
+          headers: { Accept: "application/json" },
+          signal: request.signal,
+        }).then(function (response) {
+          if (!response.ok) throw new Error("Search suggestions failed: " + response.status);
+          return response.json();
+        }).then(function (data) {
+          searchCache.set(term, data);
+          if (!request.signal.aborted) showSuggestions(term, data);
+        }).catch(function () {
+          // Suggestions are optional; the search itself still works.
+          if (!request.signal.aborted) closeSearch();
+        });
+      }, 200);
+    };
+
+    searchInput.addEventListener("input", loadSuggestions);
+    searchInput.addEventListener("focus", loadSuggestions);
+    searchInput.addEventListener("keydown", function (e) {
+      if (searchPanel.classList.contains("d-none")) return;
+      var count = searchList.children.length;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeSearch();
+      } else if (e.key === "ArrowDown" && count) {
+        e.preventDefault();
+        setActiveOption(activeOption + 1 < count ? activeOption + 1 : -1);
+      } else if (e.key === "ArrowUp" && count) {
+        e.preventDefault();
+        setActiveOption(activeOption < 0 ? count - 1 : activeOption - 1);
+      } else if (e.key === "Enter" && activeOption >= 0) {
+        e.preventDefault();
+        window.location.href = searchList.children[activeOption].href;
+      }
+    });
+    document.addEventListener("click", function (e) {
+      if (!searchForm.contains(e.target)) closeSearch();
+    });
+    searchForm.addEventListener("focusout", function (e) {
+      if (e.relatedTarget && !searchForm.contains(e.relatedTarget)) closeSearch();
+    });
+  }
+
   // Back-to-top button
   var backToTop = document.querySelector("[data-action='back-to-top']");
   if (backToTop) {

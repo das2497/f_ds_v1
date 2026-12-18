@@ -178,7 +178,12 @@
           </div>
         </div>
       @else
-        <h2 class="visually-hidden">{{ $pageTitle }} results</h2>
+        @if ($correctedTerm)
+          <p class="mb-3" role="status">
+            No results for "{{ $searchTerm }}". Showing results for <strong>"{{ $correctedTerm }}"</strong> instead.
+          </p>
+        @endif
+        <h2 class="visually-hidden">{{ $correctedTerm ? 'Search results for "'.$correctedTerm.'"' : $pageTitle.' results' }}</h2>
         <div class="products-grid">
           @foreach ($products as $product)
             <x-product-card :product="$product" :eager="$loop->index < 3" />

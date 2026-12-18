@@ -62,6 +62,7 @@ Route::get('/theme-check', function () {
 });
 
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+Route::get('/search/suggestions', [ProductController::class, 'suggestions'])->middleware('throttle:120,1')->name('search.suggestions');
 Route::get('/products/{product}', [ProductController::class, 'show'])->name('products.show');
 
 Route::get('/custom-prints', [CustomPrintController::class, 'index'])->name('custom-prints.index');

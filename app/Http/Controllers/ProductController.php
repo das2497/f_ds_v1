@@ -8,6 +8,9 @@ use App\Models\Product;
 use App\Models\Subcategory;
 use App\Services\Analytics\AttributionService;
 use App\Services\Analytics\EventTracker;
+use App\Services\Search\SpellingCorrector;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,7 +20,10 @@ class ProductController extends Controller
     public function __construct(
         private readonly EventTracker $tracker,
         private readonly AttributionService $attribution,
+        private readonly SpellingCorrector $spelling,
     ) {}
+
+    private const SUGGESTION_LIMIT = 6;
 
     private const SORT_OPTIONS = ['newest', 'price_asc', 'price_desc', 'name_asc'];
 
@@ -34,7 +40,7 @@ class ProductController extends Controller
         $inStockOnly = $request->boolean('in_stock');
         $onSale = $request->boolean('on_sale');
 
-        $products = Product::query()
+        $findProducts = fn (?string $term) => Product::query()
             ->with('variants')
             ->where('is_active', true)
             // Customer-customizable Printful products get their own
@@ -43,7 +49,7 @@ class ProductController extends Controller
             ->where('is_customizable', false)
             ->when($category, fn ($q) => $q->where('category_id', $category->id))
             ->when($subcategory, fn ($q) => $q->where('subcategory_id', $subcategory->id))
-            ->when($request->filled('q'), fn ($q) => $q->where('title', 'like', '%'.$request->string('q').'%'))
+            ->when($term !== null, fn ($q) => $q->matchingSearch($term))
             ->when($minPrice !== null, fn ($q) => $q->where('price', '>=', $minPrice))
             ->when($maxPrice !== null, fn ($q) => $q->where('price', '<=', $maxPrice))
             ->when($onSale, fn ($q) => $q->whereColumn('compare_at_price', '>', 'price'))
@@ -58,7 +64,13 @@ class ProductController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        if ($request->filled('q')) {
+        $searchTerm = $request->filled('q') ? $request->string('q')->trim()->toString() : null;
+        $correctedTerm = null;
+        $products = $findProducts($searchTerm);
+
+        if ($searchTerm !== null) {
+            // Logged before any spelling correction, so demand reports still
+            // show what shoppers typed and that it found nothing.
             AnalyticsDemandLog::create([
                 'event_type' => 'search',
                 'search_term' => $request->string('q')->toString(),
@@ -67,6 +79,15 @@ class ProductController extends Controller
             ]);
 
             $this->tracker->track($request, 'search');
+
+            if ($products->total() === 0 && $correction = $this->spelling->correct($searchTerm)) {
+                $correctedProducts = $findProducts($correction);
+
+                if ($correctedProducts->total() > 0) {
+                    $products = $correctedProducts;
+                    $correctedTerm = $correction;
+                }
+            }
         }
 
         $allCategories = Category::where('is_active', true)->orderBy('sort_order')->get();
@@ -76,8 +97,52 @@ class ProductController extends Controller
 
         return view('store.products', compact(
             'products', 'category', 'subcategory', 'allCategories', 'subcategories',
-            'sort', 'minPrice', 'maxPrice', 'inStockOnly', 'onSale'
+            'sort', 'minPrice', 'maxPrice', 'inStockOnly', 'onSale', 'correctedTerm'
         ));
+    }
+
+    /**
+     * Products for the header search dropdown, matched the same way as the
+     * full results page. Not logged as demand: it runs on every keystroke,
+     * so half-typed words would drown out the real searches.
+     */
+    public function suggestions(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['q' => ['required', 'string', 'min:2', 'max:100']]);
+        $term = $validated['q'];
+
+        $correctedTerm = null;
+        $products = $this->suggestedProducts($term);
+
+        if ($products->isEmpty() && $correction = $this->spelling->correct($term)) {
+            $products = $this->suggestedProducts($correction);
+            $correctedTerm = $products->isEmpty() ? null : $correction;
+        }
+
+        return response()->json([
+            'corrected_term' => $correctedTerm,
+            'products' => $products->map(fn (Product $product) => [
+                'title' => $product->title,
+                'price' => '$'.number_format($product->price, 2),
+                'image' => $product->images[0] ?? null,
+                'url' => route('products.show', $product),
+            ]),
+        ]);
+    }
+
+    /**
+     * @return Collection<int, Product>
+     */
+    private function suggestedProducts(string $term): Collection
+    {
+        return Product::query()
+            ->where('is_active', true)
+            ->where('is_customizable', false)
+            ->matchingSearch($term)
+            ->orderBySearchRelevance($term)
+            ->latest()
+            ->limit(self::SUGGESTION_LIMIT)
+            ->get(['id', 'slug', 'title', 'price', 'images']);
     }
 
     public function show(Request $request, Product $product): View|RedirectResponse

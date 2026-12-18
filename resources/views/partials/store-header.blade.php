@@ -53,14 +53,21 @@
       </div>
 
       <div class="col-12 col-lg order-lg-2">
-        <form class="site-search d-flex" role="search" action="{{ route('products.index') }}" method="GET">
+        <form class="site-search d-flex" role="search" action="{{ route('products.index') }}" method="GET"
+              data-search-suggest="{{ route('search.suggestions') }}">
           <label for="siteSearchInput" class="visually-hidden">Search products</label>
           <input type="search" name="q" id="siteSearchInput" class="form-control"
                  value="{{ request('q') }}" placeholder="Search for products, brands and more…"
-                 autocomplete="off" enterkeyhint="search">
+                 autocomplete="off" enterkeyhint="search" role="combobox"
+                 aria-autocomplete="list" aria-expanded="false" aria-controls="siteSearchResults">
           <button class="btn" type="submit" aria-label="Search">
             <i class="bi bi-search" aria-hidden="true"></i>
           </button>
+          <div class="search-suggest d-none" data-search-panel>
+            <div class="search-suggest__note d-none" role="status" data-search-note></div>
+            <div id="siteSearchResults" role="listbox" aria-label="Suggested products"></div>
+            <button type="submit" class="search-suggest__all" data-search-all></button>
+          </div>
         </form>
       </div>
     </div>
