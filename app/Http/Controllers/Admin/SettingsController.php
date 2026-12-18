@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
 use App\Models\AuditLog;
+use App\Services\Payment\StripePaymentMethodsService;
 use App\Services\Vendor\AliExpressService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
+use Stripe\Exception\ApiErrorException;
 
 class SettingsController extends Controller
 {
@@ -39,7 +41,7 @@ class SettingsController extends Controller
         return view('admin.settings-gateways.index', compact('settings', 'aliExpressConnection'));
     }
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, StripePaymentMethodsService $paymentMethods): RedirectResponse
     {
         $validated = $request->validate([
             'stripe_key' => ['nullable', 'string', 'max:255'],
@@ -128,6 +130,17 @@ class SettingsController extends Controller
 
         if (array_intersect($changed, ['ga4.reporting_credentials_json', 'ga4.property_id'])) {
             Cache::forget('google_analytics_access_token');
+        }
+
+        if (array_intersect($changed, ['stripe.key', 'stripe.secret'])) {
+            $paymentMethods->forget();
+
+            try {
+                $paymentMethods->refresh();
+            } catch (ApiErrorException $e) {
+                // The keys are saved either way; the hourly sync tries again.
+                report($e);
+            }
         }
 
         if ($changed) {

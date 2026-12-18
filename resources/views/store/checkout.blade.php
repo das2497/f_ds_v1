@@ -164,6 +164,7 @@
                     <button type="submit" class="btn btn-accent w-100 mt-2 btn-lg">
                         Continue to Payment <i class="bi bi-arrow-right"></i>
                     </button>
+                    <x-payment-icons class="d-flex justify-content-center mt-3" />
 
                     <div class="small text-muted-slate mt-3">
                         By placing your order, you agree to our <a href="{{ route('policies.terms') }}" class="text-accent">Terms of Service</a> and acknowledge the <a href="{{ route('policies.shipping-refund') }}" class="text-accent">2-hour cancellation policy</a>.

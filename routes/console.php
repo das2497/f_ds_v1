@@ -28,6 +28,11 @@ Schedule::command('app:expire-abandoned-orders')
     ->hourly()
     ->withoutOverlapping();
 
+// Keeps the storefront's payment icons in step with the Stripe Dashboard.
+Schedule::command('app:sync-stripe-payment-methods')
+    ->hourly()
+    ->withoutOverlapping();
+
 // Images inserted into a description that was then never saved.
 Schedule::command('app:prune-description-images')
     ->daily()

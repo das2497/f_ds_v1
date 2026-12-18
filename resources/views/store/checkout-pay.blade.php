@@ -21,6 +21,7 @@
                 <button id="submit-payment" class="btn btn-accent w-100 btn-lg mt-3" @disabled(! $stripeConfigured || $stripeError)>
                     <i class="bi bi-lock-fill me-1"></i> Place Order
                 </button>
+                <x-payment-icons class="d-flex justify-content-center mt-3" />
             </div>
         </div>
 

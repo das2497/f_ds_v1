@@ -334,9 +334,7 @@
 
       <div class="pdp-payments">
         <span class="pdp-payments__label"><i class="bi bi-shield-lock" aria-hidden="true"></i> Secure checkout with Stripe</span>
-        <span class="pdp-payments__cards">
-          <span>Visa</span><span>Mastercard</span><span>Amex</span>
-        </span>
+        <x-payment-icons />
       </div>
 
       {{-- Native <details> so these open without JavaScript and stay

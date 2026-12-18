@@ -102,9 +102,9 @@
 
     <div class="row g-3 align-items-center">
       <div class="col-md-6 small text-muted-slate">&copy; {{ date('Y') }} {{ $storeName }}. All rights reserved.</div>
-      <div class="col-md-6 text-md-end small text-muted-slate">
-        <i class="bi bi-credit-card me-1" aria-hidden="true"></i> Visa &middot; Mastercard &middot; Amex &middot; Apple Pay &nbsp;|&nbsp;
-        <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Secure Payments via Stripe
+      <div class="col-md-6 d-flex flex-wrap align-items-center justify-content-md-end column-gap-3 row-gap-2 small text-muted-slate">
+        <x-payment-icons />
+        <span><i class="bi bi-shield-check me-1" aria-hidden="true"></i>Secure Payments via Stripe</span>
       </div>
     </div>
   </div>
