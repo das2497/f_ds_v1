@@ -362,7 +362,8 @@ class AliExpressService
      *
      * Each matched variant's selling price is reset to its new cost plus the
      * profit margin from Pricing Settings, and the product's base retail
-     * price to its cheapest synced variant's price. Shipping is not part of
+     * price to its cheapest synced variant's price. A blank size is filled
+     * from the SKU (see sizeFromOptions()). Shipping is not part of
      * it: checkout charges AliExpress's live freight quote separately.
      *
      * Throws only when no listing could be read: productMissing when every
@@ -499,6 +500,10 @@ class AliExpressService
                 if ((float) $variant->price !== $updates['price']) {
                     $summary['price_changes'][] = "{$variant->option_label}: \$".number_format((float) $variant->price, 2).' → $'.number_format($updates['price'], 2);
                 }
+            }
+
+            if (blank($variant->size) && filled($size = $this->sizeFromOptions($variant, $sku, $distinguishing))) {
+                $updates['size'] = $size;
             }
 
             if ($sku['stock'] <= 0) {
@@ -642,6 +647,28 @@ class AliExpressService
             ->filter(fn ($property) => in_array($property['name'], $distinguishing, true))
             ->pluck('label')
             ->implode(' / ');
+    }
+
+    /**
+     * The SKU's one distinguishing option besides its color, whatever the
+     * seller calls it ("Capacity", "Quantity", ...), so the storefront can
+     * offer it as its own picker. Null when the variant has no color or the
+     * SKU has more than one such option.
+     *
+     * @param  array<string, mixed>  $sku
+     * @param  array<int, string>  $distinguishing
+     */
+    private function sizeFromOptions(ProductVariant $variant, array $sku, array $distinguishing): ?string
+    {
+        if (blank($variant->color)) {
+            return null;
+        }
+
+        $options = collect($sku['properties'])->filter(fn ($property) => in_array($property['name'], $distinguishing, true));
+        $others = $options->reject(fn ($property) => preg_match('/colou?r/i', $property['name'])
+            || $this->normalizeOption($property['label']) === $this->normalizeOption($variant->color));
+
+        return $others->count() === 1 && $others->count() < $options->count() ? $others->first()['label'] : null;
     }
 
     /**

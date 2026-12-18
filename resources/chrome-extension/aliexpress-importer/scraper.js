@@ -105,14 +105,29 @@ async function scrapeAliExpressProduct() {
   const MAX_VARIANTS = 100;
   const variants = [];
 
-  const assignSelection = (variant, extras, propertyName, index, label) => {
+  const assignSelection = (variant, extras, propertyTitleText, index, label) => {
+    // The title also carries the option selected when it was read
+    // ("Capacity: 10pcs"), which isn't part of the property's name.
+    const propertyName = propertyTitleText.split(/[:\uFF1A]/)[0].trim();
     const lower = propertyName.toLowerCase();
     if (variant.color === null && (/colou?r/.test(lower) || (!lower && index === 0))) {
       variant.color = label;
     } else if (variant.size === null && (/size|length|width/.test(lower) || (!lower && index === 1))) {
       variant.size = label;
     } else {
-      extras.push(propertyName ? `${propertyName}: ${label}` : label);
+      extras.push({ propertyName, label });
+    }
+  };
+
+  // Sellers name the second option freely ("Capacity", "Quantity", "Model",
+  // ...). When a colored product has exactly one such option, it goes in the
+  // size field so the store can offer it as its own picker. "Ships From" is
+  // a warehouse choice, never a size.
+  const promoteExtraToSize = (variant, extras) => {
+    const candidates = extras.filter((extra) => !/ship(s|ping)?\s*from/i.test(extra.propertyName));
+    if (variant.color !== null && variant.size === null && candidates.length === 1) {
+      variant.size = candidates[0].label;
+      extras.splice(extras.indexOf(candidates[0]), 1);
     }
   };
 
@@ -167,6 +182,7 @@ async function scrapeAliExpressProduct() {
               variant.image = selection.image;
             }
           }
+          promoteExtraToSize(variant, extras);
 
           const updated = readPrice();
           if (updated > 0) {
@@ -174,7 +190,7 @@ async function scrapeAliExpressProduct() {
           }
           variant.image = variant.image ? variant.image.replace(/_\d+x\d+.*$/, '') : null;
           variant.option_label = extras.length > 0
-            ? nextSelections.map((s) => s.label).join(' / ') + ' (' + extras.join(', ') + ')'
+            ? nextSelections.map((s) => s.label).join(' / ') + ' (' + extras.map((e) => (e.propertyName ? `${e.propertyName}: ${e.label}` : e.label)).join(', ') + ')'
             : nextSelections.map((s) => s.label).join(' / ');
 
           variants.push(variant);

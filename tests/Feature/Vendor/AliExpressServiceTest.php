@@ -298,6 +298,28 @@ class AliExpressServiceTest extends TestCase
         $this->assertSame(['Red / Large: $20.00 → $14.50', 'Blue / Large: $20.00 → $15.00'], $summary['price_changes']);
     }
 
+    public function test_syncing_fills_a_blank_size_from_the_option_beside_color(): void
+    {
+        $this->connect();
+        $response = $this->productResponse();
+        $skus = &$response['aliexpress_ds_product_get_response']['result']['ae_item_sku_info_dtos']['ae_item_sku_info_d_t_o'];
+        foreach (['10pcs', '30pcs'] as $index => $capacity) {
+            $skus[$index]['ae_sku_property_dtos']['ae_sku_property_d_t_o'][1] = ['sku_property_name' => 'Capacity', 'sku_property_value' => $capacity];
+        }
+        unset($skus);
+        $this->fakeApi(['aliexpress.ds.product.get' => $response]);
+        $product = $this->aliExpressProduct(null);
+        $variant = $product->variants->first();
+        $variant->update(['option_label' => 'Red / 10pcs', 'size' => null]);
+
+        app(AliExpressService::class)->syncProductVariants($product);
+        $this->assertSame('10pcs', $variant->refresh()->size);
+
+        $variant->update(['size' => 'Pack of 10']);
+        app(AliExpressService::class)->syncProductVariants($product);
+        $this->assertSame('Pack of 10', $variant->refresh()->size);
+    }
+
     public function test_syncing_saves_quantities_and_reports_a_delisted_product_as_missing(): void
     {
         $this->connect();

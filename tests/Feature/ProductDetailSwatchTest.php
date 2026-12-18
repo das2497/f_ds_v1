@@ -214,9 +214,27 @@ class ProductDetailSwatchTest extends TestCase
         // The variant without a photo borrows its same-color sibling's.
         $this->assertSame(2, substr_count($response->getContent(), 'src="https://example.com/rug-grey.jpg"'));
 
+        // Same color and size, told apart only by a third option.
         $missingSize->variants()->update(['size' => 'Small']);
+        $missingSize->variants()->first()->update(['option_label' => 'Grey / Small / Wool']);
 
         $this->get(route('products.show', $missingSize))->assertDontSee('data-size-key="', false);
+    }
+
+    public function test_designs_sharing_a_color_name_each_get_a_swatch_beside_the_size_picker(): void
+    {
+        $product = $this->productWithVariants([
+            ['color' => 'paper cups', 'size' => '10pcs', 'option_label' => 'paper cups / 10pcs (Capacity: 10pcs: 10pcs)', 'image' => 'https://example.com/a.jpg'],
+            ['color' => 'paper cups', 'size' => '30pcs', 'option_label' => 'paper cups / 30pcs (Capacity: 10pcs: 30pcs)', 'image' => 'https://example.com/a.jpg'],
+            ['color' => 'paper cups', 'size' => '10pcs', 'option_label' => 'paper cups / 10pcs (Capacity: 100Pcs: 10pcs)', 'image' => 'https://example.com/b.jpg'],
+            ['color' => 'paper cups', 'size' => '30pcs', 'option_label' => 'paper cups / 30pcs (Capacity: 100Pcs: 30pcs)', 'image' => 'https://example.com/b.jpg'],
+        ]);
+
+        $html = $this->get(route('products.show', $product))->assertOk()->getContent();
+
+        $this->assertSame(1, substr_count($html, 'data-color-key="paper cups"'));
+        $this->assertSame(1, substr_count($html, 'data-color-key="paper cups#2"'));
+        $this->assertSame(2, substr_count($html, 'data-size-key="'));
     }
 
     public function test_variants_without_a_color_still_show_a_picker_using_their_name(): void

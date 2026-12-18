@@ -28,13 +28,33 @@
     // "Black" across the grid at random.
     $swatchVariants = $product->variants->sortBy(fn ($v) => [$variantGroup($v), $v->size])->values();
     // Color and Size get separate pickers only when every variant has both
-    // and each pair is unique; otherwise a pair couldn't identify a single
-    // variant, so those products keep the one-swatch-per-variant grid.
+    // and each pair identifies a single variant; otherwise the product keeps
+    // the one-swatch-per-variant grid.
     $optionKey = fn (?string $value) => mb_strtolower(trim((string) $value));
+    // AliExpress sellers often give several designs the same color name
+    // ("paper cups" three times, each with its own photo). Variants are
+    // imported design by design, so a size coming round again within a color
+    // starts the next design, which gets a color swatch of its own.
+    $colorKeys = [];
+    $designs = [];
+    foreach ($product->variants->sortBy('id') as $v) {
+        $color = $optionKey($v->color);
+        $designs[$color] ??= ['number' => 1, 'sizes' => []];
+        if (in_array($optionKey($v->size), $designs[$color]['sizes'], true)) {
+            $designs[$color] = ['number' => $designs[$color]['number'] + 1, 'sizes' => []];
+        }
+        $designs[$color]['sizes'][] = $optionKey($v->size);
+        $colorKeys[$v->id] = $color.($designs[$color]['number'] > 1 ? '#'.$designs[$color]['number'] : '');
+    }
+    // Same color and size but different names means a third option (e.g.
+    // material) tells them apart, which two pickers couldn't show. The
+    // importer's trailing "(Capacity: 10pcs)" note isn't part of the name.
+    $baseName = fn ($v) => $optionKey(preg_replace('/\s*\([^()]*\)\s*$/u', '', (string) $v->option_label));
     $hasSplitOptions = $product->variants->count() > 1
         && $product->variants->every(fn ($v) => $optionKey($v->color) !== '' && $optionKey($v->size) !== '')
-        && $product->variants->unique(fn ($v) => $optionKey($v->color).'|'.$optionKey($v->size))->count() === $product->variants->count();
-    $colorOptions = $hasSplitOptions ? $swatchVariants->groupBy(fn ($v) => $optionKey($v->color)) : collect();
+        && $product->variants->groupBy(fn ($v) => $optionKey($v->color).'|'.$optionKey($v->size))
+            ->every(fn ($sameOptions) => $sameOptions->unique($baseName)->count() === 1);
+    $colorOptions = $hasSplitOptions ? $swatchVariants->groupBy(fn ($v) => $colorKeys[$v->id]) : collect();
     // Clothing sizes run small to large; anything else sorts naturally, so
     // "iPhone 9" comes before "iPhone 11".
     $sizeRank = array_flip(['xxs', 'xs', 's', 'small', 'm', 'medium', 'l', 'large', 'xl', 'xxl', '2xl', 'xxxl', '3xl', '4xl', '5xl', '6xl']);
@@ -46,7 +66,7 @@
         : collect();
     $variantOptions = $product->variants->map(fn ($v) => [
         'id' => $v->id,
-        'color_key' => $optionKey($v->color),
+        'color_key' => $colorKeys[$v->id],
         'size_key' => $optionKey($v->size),
         'color' => $v->color,
         'size' => $v->size,
@@ -201,7 +221,7 @@
                 @php
                   $colorName = trim($colorVariants->first()->color);
                   $colorImage = $colorVariants->first(fn ($v) => $v->image)?->image;
-                  $isSelectedColor = (string) $colorKey === $optionKey($defaultVariant->color);
+                  $isSelectedColor = (string) $colorKey === $colorKeys[$defaultVariant->id];
                   $isColorSoldOut = $colorVariants->every(fn ($v) => $v->stock_status === 'out_of_stock');
                 @endphp
                 <button type="button" class="swatch-option {{ $colorImage ? 'swatch-color-image' : 'swatch-color swatch-color--label' }} @if ($isSelectedColor) active @endif @if ($isColorSoldOut) is-sold-out @endif"
