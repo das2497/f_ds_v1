@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ProductDetailSwatchTest extends TestCase
@@ -67,10 +68,9 @@ class ProductDetailSwatchTest extends TestCase
         // The color swatch is the variant's own photo, not a dot or a pill…
         $response->assertSee('swatch-color-image', false);
         $response->assertSee('src="https://example.com/blue.jpg"', false);
-        // …and the selected variant's details are shown, hiding the blank size.
-        $response->assertSee('Variant: <span data-selected-detail-value>Blue</span>', false);
-        $response->assertSee('Color: <span data-selected-detail-value>Blue</span>', false);
-        $response->assertSee('data-selected-detail="size" hidden', false);
+        // …and there is no picker for the size it doesn't have.
+        $response->assertSee('Color: <span data-selected-color>Blue</span>', false);
+        $response->assertDontSee('data-selected-size>', false);
     }
 
     public function test_the_selected_label_shows_the_variants_size_alongside_its_color(): void
@@ -92,11 +92,10 @@ class ProductDetailSwatchTest extends TestCase
         $response = $this->get(route('products.show', $product));
 
         $response->assertOk();
-        // Name, color and size are each shown, so the size picked is visible
+        // Color and size are each shown, so the size picked is visible
         // up front.
-        $response->assertSee('Variant: <span data-selected-detail-value>Black / AirPods Pro</span>', false);
-        $response->assertSee('Color: <span data-selected-detail-value>Black</span>', false);
-        $response->assertSee('Size: <span data-selected-detail-value>AirPods Pro</span>', false);
+        $response->assertSee('Color: <span data-selected-color>Black</span>', false);
+        $response->assertSee('Size: <span data-selected-size>AirPods Pro</span>', false);
     }
 
     public function test_the_selected_label_uses_the_size_field_even_when_option_label_is_stale(): void
@@ -124,8 +123,8 @@ class ProductDetailSwatchTest extends TestCase
         $response->assertOk();
         // The size is read from its own field, so it is shown even though
         // option_label itself never caught up.
-        $response->assertSee('Variant: <span data-selected-detail-value>Blue</span>', false);
-        $response->assertSee('Size: <span data-selected-detail-value>10*30 cm</span>', false);
+        $response->assertSee('Color: <span data-selected-color>Blue</span>', false);
+        $response->assertSee('Size: <span data-selected-size>10*30 cm</span>', false);
     }
 
     /**
@@ -169,8 +168,7 @@ class ProductDetailSwatchTest extends TestCase
         $this->assertSame(1, substr_count($html, 'data-size-key="large"'));
         $response->assertSee('Color: <span data-selected-color>Grey</span>', false)
             ->assertSee('Size: <span data-selected-size>Small</span>', false)
-            ->assertSee('src="https://example.com/grey.jpg"', false)
-            ->assertDontSee('data-selected-detail="', false);
+            ->assertSee('src="https://example.com/grey.jpg"', false);
     }
 
     public function test_sizes_are_listed_in_wearing_order_and_numbers_sort_naturally(): void
@@ -198,7 +196,7 @@ class ProductDetailSwatchTest extends TestCase
             ->assertSee('aria-label="Color: Grey (sold out)"', false);
     }
 
-    public function test_the_combined_grid_is_kept_when_color_and_size_cannot_identify_a_variant(): void
+    public function test_one_option_per_variant_is_offered_when_color_and_size_cannot_identify_a_variant(): void
     {
         $missingSize = $this->productWithVariants([
             ['color' => 'Grey', 'size' => 'Small', 'image' => 'https://example.com/rug-grey.jpg'],
@@ -207,12 +205,10 @@ class ProductDetailSwatchTest extends TestCase
 
         $response = $this->get(route('products.show', $missingSize))->assertOk();
 
-        $response->assertDontSee('data-size-key="', false);
-        foreach ($missingSize->variants as $variant) {
-            $response->assertSee('data-variant-id="'.$variant->id.'"', false);
-        }
-        // The variant without a photo borrows its same-color sibling's.
-        $this->assertSame(2, substr_count($response->getContent(), 'src="https://example.com/rug-grey.jpg"'));
+        $response->assertDontSee('data-size-key="', false)
+            ->assertSee('Option: <span data-selected-color>Grey / Small</span>', false)
+            ->assertSee('data-color-key="grey / small"', false)
+            ->assertSee('data-color-key="grey"', false);
 
         // Same color and size, told apart only by a third option.
         $missingSize->variants()->update(['size' => 'Small']);
@@ -235,6 +231,64 @@ class ProductDetailSwatchTest extends TestCase
         $product->variants()->first()->update(['option_label' => 'paper cups / China (Ships From: China)']);
 
         $this->get(route('products.show', $product))->assertOk()->assertDontSee('data-size-key="', false);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $variants
+     * @param  list<string>  $visible
+     */
+    #[DataProvider('variantShapes')]
+    public function test_the_pickers_follow_how_the_vendor_filled_in_the_variants(array $variants, array $visible, ?string $hiddenAxis): void
+    {
+        $response = $this->get(route('products.show', $this->productWithVariants($variants)))->assertOk();
+
+        foreach ($visible as $html) {
+            $response->assertSee($html, false);
+        }
+
+        if ($hiddenAxis) {
+            $response->assertDontSee("data-{$hiddenAxis}-key=\"", false);
+        }
+    }
+
+    /**
+     * @return array<string, array{list<array<string, mixed>>, list<string>, ?string}>
+     */
+    public static function variantShapes(): array
+    {
+        return [
+            'sizes typed into the color field' => [
+                [['color' => '24 inch', 'option_label' => '24 inch'], ['color' => '18 inch', 'option_label' => '18 inch']],
+                ['Size: <span data-selected-size>24 inch</span>', 'data-size-key="18 inch"'], 'color',
+            ],
+            'size only' => [
+                [['size' => '80X120Cm', 'option_label' => '80X120Cm'], ['size' => '100X160Cm', 'option_label' => '100X160Cm']],
+                ['Size: <span data-selected-size>80X120Cm</span>'], 'color',
+            ],
+            'nothing to name the variants by' => [
+                [['option_label' => 'Variant', 'image' => 'https://example.com/a.jpg'], ['option_label' => 'Variant', 'image' => 'https://example.com/a.jpg']],
+                ['Option: <span data-selected-color>1</span>', 'data-color-key="2"'], 'size',
+            ],
+            'names that repeat the product title' => [
+                [['option_label' => 'Rug Round'], ['option_label' => 'Rug Square']],
+                ['Style: <span data-selected-color>Round</span>'], 'size',
+            ],
+            'the vendor option title is kept' => [
+                [['color' => 'Red', 'option_label' => 'Red / 10pcs (Capacity: 10pcs: 10pcs)'], ['color' => 'Red', 'option_label' => 'Red / 30pcs (Capacity: 10pcs: 30pcs)']],
+                ['Capacity: <span data-selected-size>10pcs</span>'], null,
+            ],
+            'the same size twice without a color' => [
+                [['size' => 'S', 'option_label' => 'Variant'], ['size' => 'S', 'option_label' => 'Variant']],
+                ['data-color-key="s"', 'data-color-key="s#2"'], 'size',
+            ],
+        ];
+    }
+
+    public function test_a_single_unnamed_variant_shows_no_picker(): void
+    {
+        $this->get(route('products.show', $this->productWithVariants([['option_label' => 'Default']])))
+            ->assertOk()
+            ->assertDontSee('data-swatch-group=', false);
     }
 
     public function test_designs_sharing_a_color_name_each_get_a_swatch_beside_the_size_picker(): void
@@ -267,11 +321,11 @@ class ProductDetailSwatchTest extends TestCase
             'images' => [],
             'is_active' => true,
         ]);
-        $flower = $product->variants()->create([
+        $product->variants()->create([
             'sku' => 'SHB-0000448', 'option_label' => 'Flower', 'color' => null, 'size' => '68x88in',
             'cost_price' => 60, 'stock_status' => 'in_stock', 'is_active' => true,
         ]);
-        $blosso = $product->variants()->create([
+        $product->variants()->create([
             'sku' => 'SHB-0000449', 'option_label' => 'Blosso', 'color' => null, 'size' => '68x88in',
             'cost_price' => 60, 'stock_status' => 'in_stock', 'is_active' => true,
         ]);
@@ -281,11 +335,10 @@ class ProductDetailSwatchTest extends TestCase
         $response->assertOk();
         // The picker renders at all, and each pill shows the variant's name
         // rather than being skipped for lacking a color.
-        $response->assertSee('data-variant-id="'.$flower->id.'"', false);
-        $response->assertSee('data-variant-id="'.$blosso->id.'"', false);
-        $response->assertSee('Variant: <span data-selected-detail-value>Flower</span>', false);
-        $response->assertSee('data-selected-detail="color" hidden', false);
-        $response->assertSee('Size: <span data-selected-detail-value>68x88in</span>', false);
+        $response->assertSee('data-color-key="flower"', false);
+        $response->assertSee('data-color-key="blosso"', false);
+        $response->assertSee('Style: <span data-selected-color>Flower</span>', false);
+        $response->assertSee('Size: <span data-selected-size>68x88in</span>', false);
     }
 
     public function test_the_default_selected_swatch_matches_the_in_stock_variant_even_when_its_not_first(): void

@@ -53,30 +53,32 @@ class ProductVariant extends Model
     }
 
     /**
-     * The size named in an imported "Color / Size" option label, for a
-     * variant whose own size field was left blank — e.g. "10pcs" from
+     * The option label without the AliExpress importer's trailing note:
+     * "paper cups / 10pcs" for "paper cups / 10pcs (Capacity: 10pcs)".
+     */
+    public function optionName(): string
+    {
+        return trim((string) preg_replace('/\s*\([^():]+:.*\)\s*$/u', '', (string) $this->option_label));
+    }
+
+    /**
+     * Whatever follows the color in an imported "Color / Size" option label,
+     * for a variant whose own size field was left blank — e.g. "10pcs" from
      * "paper cups / 10pcs (Capacity: 10pcs)". Null when the label has any
      * other shape, or names a warehouse ("Ships From") rather than a size.
      */
     public function sizeFromOptionLabel(): ?string
     {
-        $label = trim((string) $this->option_label);
-        $color = trim((string) $this->color);
+        $prefix = mb_strtolower(trim((string) $this->color)).' / ';
+        $name = $this->optionName();
 
-        if ($color === '' || preg_match('/\(\s*ship(s|ping)?\s*from/i', $label)) {
+        if ($prefix === ' / '
+            || ! str_starts_with(mb_strtolower($name), $prefix)
+            || preg_match('/\(\s*ship(s|ping)?\s*from/i', (string) $this->option_label)) {
             return null;
         }
 
-        $name = preg_replace('/\s*\([^()]*\)\s*$/u', '', $label);
-        $prefix = $color.' / ';
-
-        if (! str_starts_with(mb_strtolower($name), mb_strtolower($prefix))) {
-            return null;
-        }
-
-        $size = trim(mb_substr($name, mb_strlen($prefix)));
-
-        return $size === '' || str_contains($size, ' / ') ? null : $size;
+        return trim(mb_substr($name, mb_strlen($prefix))) ?: null;
     }
 
     /**

@@ -1,9 +1,6 @@
 @php
+    use App\Services\Html\VariantPicker;
     use App\Services\Seo\StructuredData;
-
-    // Filled in for display only (never saved): AliExpress imports can have
-    // the size in the variant's name but not yet in its size field.
-    $product->variants->filter(fn ($v) => blank($v->size))->each(fn ($v) => $v->size = $v->sizeFromOptionLabel());
 
     $inStock = $product->variants->contains(fn ($v) => $v->stock_status !== 'out_of_stock');
     $defaultVariant = $product->variants->first(fn ($v) => $v->stock_status !== 'out_of_stock') ?? $product->variants->first();
@@ -12,73 +9,12 @@
     // shopper who picks an out-of-stock color doesn't see "In Stock" at the
     // top while "sold out" shows next to the swatches.
     $defaultVariantInStock = ($defaultVariant?->stock_status ?? 'out_of_stock') !== 'out_of_stock';
-    // Names each swatch in the combined grid, built from the variant's own
-    // color + size when a color is set — falling back to its
-    // name (option_label) when it isn't, since admins often leave color
-    // blank, which used to hide the picker entirely for products (e.g.
-    // bedding sets) that only vary by pattern name and size.
-    $variantGroup = fn ($v) => $v->color ?: $v->option_label;
-    $variantLabel = fn ($v) => collect([$variantGroup($v), $v->size])->filter()->implode(' / ') ?: 'Variant';
-    // The combined grid spells out the selected variant's name, color and
-    // size separately; whichever of them is blank is hidden.
-    $selectionDetails = [
-        'name' => ['heading' => 'Variant', 'value' => $defaultVariant?->option_label],
-        'color' => ['heading' => 'Color', 'value' => $defaultVariant?->color],
-        'size' => ['heading' => 'Size', 'value' => $defaultVariant?->size],
-    ];
-    // The swatch grid groups every same-color (or, lacking a color,
-    // same-name) variant together (then by size) instead of showing them in
-    // raw database order, which otherwise scatters e.g. "Black", "Grey",
-    // "Black" across the grid at random.
-    $swatchVariants = $product->variants->sortBy(fn ($v) => [$variantGroup($v), $v->size])->values();
-    // Color and Size get separate pickers only when every variant has both
-    // and each pair identifies a single variant; otherwise the product keeps
-    // the one-swatch-per-variant grid.
-    $optionKey = fn (?string $value) => mb_strtolower(trim((string) $value));
-    // AliExpress sellers often give several designs the same color name
-    // ("paper cups" three times, each with its own photo). Variants are
-    // imported design by design, so a size coming round again within a color
-    // starts the next design, which gets a color swatch of its own.
-    $colorKeys = [];
-    $designs = [];
-    foreach ($product->variants->sortBy('id') as $v) {
-        $color = $optionKey($v->color);
-        $designs[$color] ??= ['number' => 1, 'sizes' => []];
-        if (in_array($optionKey($v->size), $designs[$color]['sizes'], true)) {
-            $designs[$color] = ['number' => $designs[$color]['number'] + 1, 'sizes' => []];
-        }
-        $designs[$color]['sizes'][] = $optionKey($v->size);
-        $colorKeys[$v->id] = $color.($designs[$color]['number'] > 1 ? '#'.$designs[$color]['number'] : '');
-    }
-    // Same color and size but different names means a third option (e.g.
-    // material) tells them apart, which two pickers couldn't show. The
-    // importer's trailing "(Capacity: 10pcs)" note isn't part of the name.
-    $baseName = fn ($v) => $optionKey(preg_replace('/\s*\([^()]*\)\s*$/u', '', (string) $v->option_label));
-    $hasSplitOptions = $product->variants->count() > 1
-        && $product->variants->every(fn ($v) => $optionKey($v->color) !== '' && $optionKey($v->size) !== '')
-        && $product->variants->groupBy(fn ($v) => $optionKey($v->color).'|'.$optionKey($v->size))
-            ->every(fn ($sameOptions) => $sameOptions->unique($baseName)->count() === 1);
-    $colorOptions = $hasSplitOptions ? $swatchVariants->groupBy(fn ($v) => $colorKeys[$v->id]) : collect();
-    // Clothing sizes run small to large; anything else sorts naturally, so
-    // "iPhone 9" comes before "iPhone 11".
-    $sizeRank = array_flip(['xxs', 'xs', 's', 'small', 'm', 'medium', 'l', 'large', 'xl', 'xxl', '2xl', 'xxxl', '3xl', '4xl', '5xl', '6xl']);
-    $sizeOptions = $hasSplitOptions
-        ? $product->variants->unique(fn ($v) => $optionKey($v->size))
-            ->sort(fn ($a, $b) => [$sizeRank[$optionKey($a->size)] ?? 99] <=> [$sizeRank[$optionKey($b->size)] ?? 99]
-                ?: strnatcasecmp($a->size, $b->size))
-            ->mapWithKeys(fn ($v) => [$optionKey($v->size) => trim($v->size)])
-        : collect();
+    $picker = VariantPicker::for($product);
+    $defaultSelection = $picker['variants'][$defaultVariant?->id] ?? null;
     $variantOptions = $product->variants->map(fn ($v) => [
         'id' => $v->id,
-        'color_key' => $colorKeys[$v->id],
-        'size_key' => $optionKey($v->size),
-        'color' => $v->color,
-        'size' => $v->size,
-        'name' => $v->option_label,
+        ...$picker['variants'][$v->id],
         'in_stock' => $v->stock_status !== 'out_of_stock',
-        // Falls back to a same-group sibling's photo when this variant has
-        // none of its own, matching the image shown on its swatch below.
-        'image' => $v->image ?? $product->variants->first(fn ($sibling) => $variantGroup($sibling) === $variantGroup($v) && $sibling->image)?->image,
         'price' => (float) ($v->price ?? $product->price),
     ])->values();
     $defaultPrice = (float) ($defaultVariant?->price ?? $product->price);
@@ -217,81 +153,24 @@
         @csrf
         <input type="hidden" name="product_variant_id" id="selectedVariantId" value="{{ $defaultVariant?->id }}">
 
-        @if ($hasSplitOptions)
-          <fieldset class="mb-3">
-            <legend class="small fw-semibold mb-2 pdp-option-legend">Color: <span data-selected-color>{{ $defaultVariant->color }}</span></legend>
-            <div class="d-flex flex-wrap gap-2" data-swatch-group="color">
-              @foreach ($colorOptions as $colorKey => $colorVariants)
-                @php
-                  $colorName = trim($colorVariants->first()->color);
-                  $colorImage = $colorVariants->first(fn ($v) => $v->image)?->image;
-                  $isSelectedColor = (string) $colorKey === $colorKeys[$defaultVariant->id];
-                  $isColorSoldOut = $colorVariants->every(fn ($v) => $v->stock_status === 'out_of_stock');
-                @endphp
-                <button type="button" class="swatch-option {{ $colorImage ? 'swatch-color-image' : 'swatch-color swatch-color--label' }} @if ($isSelectedColor) active @endif @if ($isColorSoldOut) is-sold-out @endif"
-                        data-color-key="{{ $colorKey }}"
-                        title="{{ $colorName }}"
-                        aria-pressed="{{ $isSelectedColor ? 'true' : 'false' }}"
-                        aria-label="Color: {{ $colorName }}{{ $isColorSoldOut ? ' (sold out)' : '' }}">@if ($colorImage)<img src="{{ $colorImage }}" alt="" loading="lazy" decoding="async">@else{{ $colorName }}@endif</button>
+        @foreach (['color', 'size'] as $axis)
+          @continue(! $picker[$axis])
+          <fieldset class="{{ $loop->last || ! $picker['size'] ? 'mb-4' : 'mb-3' }}">
+            <legend class="small fw-semibold mb-2 pdp-option-legend">{{ $picker[$axis]['heading'] }}: <span data-selected-{{ $axis }}>{{ $defaultSelection[$axis] }}</span></legend>
+            {{-- Long text lists scroll; photo swatches are always all shown. --}}
+            <div class="d-flex flex-wrap gap-2 {{ count($picker[$axis]['options']) > 12 && collect($picker[$axis]['options'])->every(fn ($option) => ! $option['image']) ? 'pdp-options-scroll' : '' }}" data-swatch-group="{{ $axis }}">
+              @foreach ($picker[$axis]['options'] as $optionKey => $option)
+                @php $isSelected = (string) $optionKey === $defaultSelection[$axis.'_key']; @endphp
+                <button type="button" class="swatch-option {{ $option['image'] ? 'swatch-color-image' : 'swatch-color swatch-color--label' }} @if ($isSelected) active @endif @if ($option['sold_out']) is-sold-out @endif"
+                        data-{{ $axis }}-key="{{ $optionKey }}"
+                        data-option-name="{{ $picker[$axis]['heading'] }}: {{ $option['label'] }}"
+                        title="{{ $option['label'] }}"
+                        aria-pressed="{{ $isSelected ? 'true' : 'false' }}"
+                        aria-label="{{ $picker[$axis]['heading'] }}: {{ $option['label'] }}{{ $option['sold_out'] ? ' (sold out)' : '' }}">@if ($option['image'])<img src="{{ $option['image'] }}" alt="" loading="lazy" decoding="async">@else{{ $option['label'] }}@endif</button>
               @endforeach
             </div>
           </fieldset>
-          <fieldset class="mb-4">
-            <legend class="small fw-semibold mb-2 pdp-option-legend">Size: <span data-selected-size>{{ $defaultVariant->size }}</span></legend>
-            <div class="d-flex flex-wrap gap-2 {{ $sizeOptions->count() > 12 ? 'pdp-options-scroll' : '' }}" data-swatch-group="size">
-              @foreach ($sizeOptions as $sizeKey => $sizeName)
-                @php $isSelectedSize = (string) $sizeKey === $optionKey($defaultVariant->size); @endphp
-                <button type="button" class="swatch-option swatch-color swatch-color--label @if ($isSelectedSize) active @endif"
-                        data-size-key="{{ $sizeKey }}"
-                        data-size-name="{{ $sizeName }}"
-                        aria-pressed="{{ $isSelectedSize ? 'true' : 'false' }}"
-                        aria-label="Size: {{ $sizeName }}">{{ $sizeName }}</button>
-              @endforeach
-            </div>
-          </fieldset>
-        @elseif ($swatchVariants->isNotEmpty())
-          <fieldset class="mb-4">
-            <legend class="small fw-semibold mb-2 pdp-option-legend d-flex flex-wrap column-gap-3 row-gap-1">
-              @foreach ($selectionDetails as $detailKey => $detail)
-                <span data-selected-detail="{{ $detailKey }}"{{ blank($detail['value']) ? ' hidden' : '' }}>{{ $detail['heading'] }}: <span data-selected-detail-value>{{ $detail['value'] }}</span></span>
-              @endforeach
-            </legend>
-            <div class="d-flex flex-wrap gap-2" data-swatch-group="color">
-              {{-- Every variant gets its own thumbnail (not deduplicated by
-                   color/name) — two variants of the same pattern but a
-                   different size/model are still a different photo, so
-                   shoppers pick the exact one they want rather than a
-                   shared tile. --}}
-              @foreach ($swatchVariants as $variant)
-                @php
-                  // Falls back to another variant's photo of the same
-                  // color (or, lacking a color, the same name) when this
-                  // exact variant (e.g. a size with no photo of its own)
-                  // wasn't given one — only shows as a plain text pill
-                  // when no variant of that group has any photo at all.
-                  $swatchImage = $variant->image
-                      ?? $product->variants->first(fn ($v) => $variantGroup($v) === $variantGroup($variant) && $v->image)?->image;
-                  $swatchLabel = $variantLabel($variant);
-                @endphp
-                @if ($swatchImage)
-                  <button type="button" class="swatch-option swatch-color-image @if ($variant->id === $defaultVariant?->id) active @endif"
-                          data-variant-id="{{ $variant->id }}"
-                          data-variant-name="{{ $variant->option_label }}"
-                          aria-pressed="{{ $variant->id === $defaultVariant?->id ? 'true' : 'false' }}"
-                          aria-label="Variant: {{ $swatchLabel }}">
-                    <img src="{{ $swatchImage }}" alt="{{ $swatchLabel }}" loading="lazy" decoding="async">
-                  </button>
-                @else
-                  <button type="button" class="swatch-option swatch-color swatch-color--label @if ($variant->id === $defaultVariant?->id) active @endif"
-                          data-variant-id="{{ $variant->id }}"
-                          data-variant-name="{{ $variant->option_label }}"
-                          aria-pressed="{{ $variant->id === $defaultVariant?->id ? 'true' : 'false' }}"
-                          aria-label="Variant: {{ $swatchLabel }}">{{ $swatchLabel }}</button>
-                @endif
-              @endforeach
-            </div>
-          </fieldset>
-        @endif
+        @endforeach
       </form>
 
       <div class="pdp-buy" data-pdp-actions>
@@ -518,7 +397,6 @@
     // #addToCartForm via their `form` attribute from outside it.
     var submitButtons = document.querySelectorAll('[data-buy-button]');
     var message = document.querySelector('[data-variant-message]');
-    var selectedDetails = document.querySelectorAll('[data-selected-detail]');
     var currentPriceEl = document.querySelector('[data-current-price]');
     var stickyPriceEl = document.querySelector('[data-sticky-price]');
     var comparePriceWrap = document.querySelector('[data-compare-price-wrap]');
@@ -568,7 +446,8 @@
 
     // Separate Color / Size pickers: highlights the chosen pair and disables
     // sizes the chosen color isn't made in. Sold-out sizes stay clickable so
-    // the shopper can see which one is out. No-op for the combined grid.
+    // the shopper can see which one is out. Products with a single picker
+    // have a blank key for the other one.
     function updateOptionPickers(variant) {
       if (selectedColorEl) selectedColorEl.textContent = variant.color;
       if (selectedSizeEl) selectedSizeEl.textContent = variant.size;
@@ -579,19 +458,14 @@
         setActive(btn, btn.dataset.sizeKey === variant.size_key);
         btn.disabled = !match;
         btn.classList.toggle('is-sold-out', soldOut);
-        btn.title = match ? '' : 'Not available in ' + variant.color;
-        btn.setAttribute('aria-label', 'Size: ' + btn.dataset.sizeName + (soldOut ? ' (sold out)' : ''));
+        btn.title = match ? btn.textContent.trim() : 'Not available in ' + variant.color;
+        btn.setAttribute('aria-label', btn.dataset.optionName + (soldOut ? ' (sold out)' : ''));
       });
     }
 
     function selectVariant(variant) {
       if (!variant) return;
       hiddenInput.value = variant.id;
-      selectedDetails.forEach(function (el) {
-        var value = (variant[el.dataset.selectedDetail] || '').trim();
-        el.querySelector('[data-selected-detail-value]').textContent = value;
-        el.hidden = value === '';
-      });
       submitButtons.forEach(function (btn) { btn.disabled = !variant.in_stock; });
       if (message) message.textContent = variant.in_stock ? '' : 'This option is sold out — try another.';
       updateOptionPickers(variant);
@@ -603,12 +477,6 @@
     function variantById(id) {
       return variants.find(function (v) { return v.id === id; });
     }
-
-    document.querySelectorAll('.swatch-option[data-variant-id]').forEach(function (el) {
-      el.addEventListener('click', function () {
-        selectVariant(variantById(parseInt(el.dataset.variantId, 10)));
-      });
-    });
 
     // Changing color keeps the current size when that color has it in stock,
     // otherwise moves to the color's first in-stock size.
