@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Subcategory;
 use App\Observers\CategorySheetObserver;
+use App\Observers\ProductDescriptionImageObserver;
 use App\Observers\ProductSheetObserver;
 use App\Observers\ProductVariantSheetObserver;
 use App\Services\Cart\CartResolver;
@@ -32,6 +33,7 @@ class AppServiceProvider extends ServiceProvider
         Paginator::useBootstrapFive();
 
         Product::observe(ProductSheetObserver::class);
+        Product::observe(ProductDescriptionImageObserver::class);
         ProductVariant::observe(ProductVariantSheetObserver::class);
         Category::observe(CategorySheetObserver::class);
         Subcategory::observe(CategorySheetObserver::class);

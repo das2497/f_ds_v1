@@ -28,6 +28,11 @@ Schedule::command('app:expire-abandoned-orders')
     ->hourly()
     ->withoutOverlapping();
 
+// Images inserted into a description that was then never saved.
+Schedule::command('app:prune-description-images')
+    ->daily()
+    ->withoutOverlapping();
+
 // Checks one small batch of Printful products per run, so the whole catalog
 // is refreshed over a couple of hours each day.
 Schedule::command('app:sync-printful-availability')

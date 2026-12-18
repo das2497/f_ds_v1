@@ -16,6 +16,7 @@ export default defineConfig({
                 'resources/js/admin-design-canvas.js',
                 'resources/js/customer-design-canvas.js',
                 'resources/js/admin-image-crop.js',
+                'resources/js/rich-text-editor.js',
             ],
             refresh: true,
         }),

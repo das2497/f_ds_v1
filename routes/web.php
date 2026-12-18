@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\MaintenanceController as AdminMaintenanceControll
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Admin\ProductDescriptionImageController;
 use App\Http\Controllers\Admin\ProductDesignController;
 use App\Http\Controllers\Admin\ProductMockupController;
 use App\Http\Controllers\Admin\ProductSheetDeleteController;
@@ -119,6 +120,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::get('/products/create-manual', [AdminProductController::class, 'createManual'])->name('products.create-manual');
     Route::post('/products/manual', [AdminProductController::class, 'storeManual'])->name('products.store-manual');
     Route::post('/products/aliexpress-prefill', AliExpressPrefillController::class)->name('products.aliexpress-prefill');
+    Route::post('/products/description-images', ProductDescriptionImageController::class)->name('products.description-images');
     Route::get('/products/create/{candidate}', [AdminProductController::class, 'create'])->name('products.create');
     Route::post('/products', [AdminProductController::class, 'store'])->name('products.store');
     Route::get('/products/{product}/edit', [AdminProductController::class, 'edit'])->name('products.edit');

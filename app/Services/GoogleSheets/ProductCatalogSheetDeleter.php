@@ -5,6 +5,7 @@ namespace App\Services\GoogleSheets;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\VendorProductCandidate;
+use App\Services\Images\DescriptionImageCleaner;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -27,6 +28,7 @@ class ProductCatalogSheetDeleter
     public function __construct(
         private readonly ProductCatalogSheetImporter $importer,
         private readonly GoogleSheetsService $sheets,
+        private readonly DescriptionImageCleaner $descriptionImages,
     ) {}
 
     /**
@@ -73,8 +75,15 @@ class ProductCatalogSheetDeleter
         }
 
         $variantIds = [];
+        $imagePaths = [];
         foreach (array_chunk($productIds, self::ID_CHUNK_SIZE) as $chunk) {
             array_push($variantIds, ...ProductVariant::whereIn('product_id', $chunk)->pluck('id')->all());
+
+            // No model events here, so ProductDescriptionImageObserver won't run.
+            $descriptions = Product::whereIn('id', $chunk)
+                ->where('description', 'like', '%'.DescriptionImageCleaner::DIRECTORY.'%')
+                ->pluck('description');
+            array_push($imagePaths, ...$this->descriptionImages->pathsIn($descriptions->implode(' ')));
         }
 
         $deleted = DB::transaction(function () use ($productIds) {
@@ -90,6 +99,7 @@ class ProductCatalogSheetDeleter
             return $deleted;
         });
 
+        $this->descriptionImages->deleteUnused($imagePaths);
         $this->removeFromSyncSheet($productIds, $variantIds);
 
         return $deleted;

@@ -11,6 +11,7 @@ use App\Models\Subcategory;
 use App\Services\Html\DescriptionSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -74,7 +75,7 @@ class SheetWebhookController extends Controller
 
         $product->update([
             'title' => $data['Title'],
-            'description' => DescriptionSanitizer::sanitize($data['Description'] ?? null),
+            'description' => $this->resolveDescription($product, $data['Description'] ?? null),
             'price' => $data['Price'],
             'is_active' => $isActive,
             'category_id' => $categoryId,
@@ -84,6 +85,26 @@ class SheetWebhookController extends Controller
         AuditLog::record('Product Updated via Sheet', "\"{$product->title}\" (#{$product->id})");
 
         return response()->json(['status' => 'ok']);
+    }
+
+    /**
+     * The sheet only holds a plain-text copy of the description, and sends it
+     * back with every row edit — so unless that text itself was changed, keep
+     * the product's formatted version (images, tables, styling).
+     */
+    private function resolveDescription(Product $product, ?string $sheetDescription): ?string
+    {
+        $incoming = Str::squish((string) $sheetDescription);
+        $unchangedCopies = [
+            Str::squish(strip_tags((string) $product->description)),
+            DescriptionSanitizer::toPlainText($product->description),
+        ];
+
+        if (filled($product->description) && in_array($incoming, $unchangedCopies, true)) {
+            return $product->description;
+        }
+
+        return DescriptionSanitizer::sanitize($sheetDescription);
     }
 
     /**

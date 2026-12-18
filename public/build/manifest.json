@@ -34,7 +34,7 @@
     "src": "node_modules/bootstrap-icons/font/fonts/bootstrap-icons.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-CV4AxO_M.css",
+    "file": "assets/app-MaRz1jj2.css",
     "name": "app",
     "names": [
       "app.css"
@@ -74,7 +74,7 @@
     "isEntry": true
   },
   "resources/js/app.js": {
-    "file": "assets/app-C9-9EqM6.js",
+    "file": "assets/app-BlvbTc87.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -129,6 +129,12 @@
     "imports": [
       "_design-studio-ChROgwkh.js"
     ]
+  },
+  "resources/js/rich-text-editor.js": {
+    "file": "assets/rich-text-editor-e0kwVPCO.js",
+    "name": "rich-text-editor",
+    "src": "resources/js/rich-text-editor.js",
+    "isEntry": true
   },
   "resources/js/vendor-research.js": {
     "file": "assets/vendor-research-CoTfn_jw.js",

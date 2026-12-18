@@ -150,7 +150,7 @@
       </form>
 
       @if ($product->description)
-        <div class="vendor-description text-muted-slate mt-3">{!! $product->description !!}</div>
+        <div class="vendor-description rich-content text-muted-slate mt-3">{!! $product->description !!}</div>
       @endif
     </div>
   </div>

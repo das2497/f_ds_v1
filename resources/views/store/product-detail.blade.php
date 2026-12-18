@@ -272,7 +272,7 @@
   @if ($product->description)
     <section class="mt-5" aria-labelledby="product-description">
       <h2 id="product-description" class="h5 mb-3">Product Description</h2>
-      <div class="vendor-description text-muted-slate">{!! $product->description !!}</div>
+      <div class="vendor-description rich-content text-muted-slate">{!! $product->description !!}</div>
     </section>
   @endif
 

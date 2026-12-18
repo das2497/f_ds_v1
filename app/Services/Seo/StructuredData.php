@@ -3,6 +3,7 @@
 namespace App\Services\Seo;
 
 use App\Models\Product;
+use App\Services\Html\DescriptionSanitizer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -187,7 +188,7 @@ class StructuredData
             return null;
         }
 
-        $text = Str::squish(strip_tags($html));
+        $text = DescriptionSanitizer::toPlainText($html);
 
         return $text === '' ? null : Str::limit($text, $limit);
     }

@@ -46,4 +46,43 @@ class DescriptionSanitizerTest extends TestCase
 
         $this->assertSame($text, DescriptionSanitizer::sanitize($text));
     }
+
+    public function test_vendor_html_still_loses_images_tables_and_styles(): void
+    {
+        $html = '<p style="color: red">Hi</p><img src="https://example.com/a.jpg"><table><tr><td>Cell</td></tr></table>';
+
+        $this->assertSame('<p>Hi</p>Cell', DescriptionSanitizer::sanitize($html));
+    }
+
+    public function test_rich_mode_keeps_images_tables_links_and_safe_styles(): void
+    {
+        $html = '<p style="text-align: center">Hi <a href="/products/x" target="_blank" rel="noopener">link</a></p>'
+            .'<p><img class="rte-img-left rte-w-50" src="/storage/a.webp" alt="A" loading="lazy"></p>'
+            .'<table class="rte-table-striped"><tbody><tr><td colspan="2"><span style="color: rgb(1, 2, 3)">Cell</span></td></tr></tbody></table>';
+
+        $this->assertSame($html, DescriptionSanitizer::sanitizeRich($html));
+    }
+
+    public function test_rich_mode_removes_unsafe_markup(): void
+    {
+        $this->assertSame('<p><a>x</a></p>', DescriptionSanitizer::sanitizeRich('<p onclick="a()"><a href="java&#9;script:alert(1)">x</a></p>'));
+        $this->assertSame('<p>x</p>', DescriptionSanitizer::sanitizeRich('<p style="position: fixed; background-color: url(https://evil.test)" class="modal">x</p>'));
+        $this->assertSame('<p>x</p>', DescriptionSanitizer::sanitizeRich('<p>x<img src="data:image/svg+xml,evil" onerror="a()"></p>'));
+        $this->assertNull(DescriptionSanitizer::sanitizeRich('<iframe src="https://evil.test"></iframe>'));
+    }
+
+    public function test_rich_mode_turns_divs_into_paragraphs_and_page_headings_into_h3(): void
+    {
+        $this->assertSame('<h3>Title</h3><p>One</p><p>Two</p>', DescriptionSanitizer::sanitizeRich('<h1>Title</h1><div><div>One</div><div>Two</div></div>'));
+    }
+
+    public function test_rich_mode_drops_trailing_blank_paragraphs_only(): void
+    {
+        $this->assertSame('<p>One</p><p><br></p><p>Two</p>', DescriptionSanitizer::sanitizeRich('<p>One</p><p><br></p><p>Two</p><p><br></p><p style="text-align: center"><br></p>'));
+    }
+
+    public function test_plain_text_keeps_blocks_and_cells_apart(): void
+    {
+        $this->assertSame('Title Color Black & white bold.', DescriptionSanitizer::toPlainText('<h3>Title</h3><table><tr><td>Color</td><td>Black &amp; white</td></tr></table><p><b>bold</b>.</p>'));
+    }
 }
