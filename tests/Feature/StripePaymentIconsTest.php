@@ -143,6 +143,24 @@ class StripePaymentIconsTest extends TestCase
         $this->assertSame(['card'], app(StripePaymentMethodsService::class)->active());
     }
 
+    public function test_an_admin_can_refresh_the_icons_and_see_what_is_missing(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $superAdmin = User::factory()->create();
+        $superAdmin->assignRole('super-admin');
+        $this->actingAs($superAdmin);
+
+        $this->fakeStripe(['card', 'apple_pay', 'cashapp']);
+        $this->post(route('admin.settings-gateways.payment-icons'))->assertSessionHasNoErrors()->assertSessionHas('status');
+
+        $this->get(route('admin.settings-gateways'))->assertOk()
+            ->assertSee('</strong> Card, Cashapp', false)
+            ->assertSee('</strong> Apple Pay. Add <code>shop.example.com</code>', false);
+
+        $this->fakeStripe([], status: 401);
+        $this->post(route('admin.settings-gateways.payment-icons'))->assertSessionHasErrors('stripe_icons');
+    }
+
     public function test_saving_new_stripe_keys_updates_the_icons_straight_away(): void
     {
         $this->seed(RoleSeeder::class);

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
 use App\Models\AuditLog;
 use App\Services\Payment\StripePaymentMethodsService;
+use App\Services\Payment\StripePaymentService;
 use App\Services\Vendor\AliExpressService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,12 +34,12 @@ class SettingsController extends Controller
         'aliexpress.app_key', 'aliexpress.app_secret', 'aliexpress.logistics_service_name',
     ];
 
-    public function index(AliExpressService $aliExpress): View
+    public function index(AliExpressService $aliExpress, StripePaymentMethodsService $paymentMethods): View
     {
         $settings = collect(self::KEYS)->mapWithKeys(fn ($key) => [$key => AppSetting::get($key)]);
         $aliExpressConnection = $aliExpress->connectionStatus();
 
-        return view('admin.settings-gateways.index', compact('settings', 'aliExpressConnection'));
+        return view('admin.settings-gateways.index', compact('settings', 'aliExpressConnection', 'paymentMethods'));
     }
 
     public function update(Request $request, StripePaymentMethodsService $paymentMethods): RedirectResponse
@@ -148,6 +149,23 @@ class SettingsController extends Controller
         }
 
         return back()->with('status', $changed ? 'Gateway settings updated.' : 'No changes submitted.');
+    }
+
+    public function refreshPaymentIcons(StripePaymentService $stripe, StripePaymentMethodsService $paymentMethods): RedirectResponse
+    {
+        if (! $stripe->configured()) {
+            return back()->withErrors(['stripe_icons' => 'Add both the Stripe publishable key and secret key first.']);
+        }
+
+        try {
+            $active = $paymentMethods->refresh();
+        } catch (ApiErrorException $e) {
+            report($e);
+
+            return back()->withErrors(['stripe_icons' => 'Stripe could not be read: '.$e->getMessage()]);
+        }
+
+        return back()->with('status', $active ? 'Payment icons updated from Stripe.' : 'Stripe answered, but no payment method with an icon is ready to use.');
     }
 
     public function backfillGoogleSheets(): RedirectResponse

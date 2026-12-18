@@ -12,3 +12,5 @@ deployment:
     - /usr/local/bin/php $DEPLOYPATH/artisan config:cache
     - /usr/local/bin/php $DEPLOYPATH/artisan route:cache
     - /usr/local/bin/php $DEPLOYPATH/artisan view:cache
+    # Only fills in the payment icons; a Stripe hiccup must not fail the deploy.
+    - /usr/local/bin/php $DEPLOYPATH/artisan app:sync-stripe-payment-methods || true

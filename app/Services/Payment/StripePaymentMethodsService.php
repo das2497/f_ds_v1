@@ -16,6 +16,8 @@ class StripePaymentMethodsService
 {
     private const SETTING_KEY = 'stripe.active_payment_methods';
 
+    private const NEEDS_DOMAIN_SETTING_KEY = 'stripe.payment_methods_needing_domain';
+
     /** Methods the storefront has an icon for, in display order. */
     private const DISPLAYABLE = [
         'card', 'apple_pay', 'google_pay', 'link', 'paypal', 'amazon_pay', 'klarna', 'affirm', 'afterpay_clearpay', 'cashapp',
@@ -35,6 +37,20 @@ class StripePaymentMethodsService
     }
 
     /**
+     * @return list<string> switched on in Stripe, but hidden there until this shop's domain is registered
+     */
+    public function needingDomain(): array
+    {
+        return json_decode((string) AppSetting::get(self::NEEDS_DOMAIN_SETTING_KEY), true) ?: [];
+    }
+
+    /** The domain to register in Stripe. */
+    public function domain(): string
+    {
+        return (string) parse_url((string) config('app.url'), PHP_URL_HOST);
+    }
+
+    /**
      * Asks Stripe and saves the answer. When Stripe can't be reached the last
      * known list is kept.
      *
@@ -44,9 +60,9 @@ class StripePaymentMethodsService
      */
     public function refresh(): array
     {
-        $active = $this->stripe->configured() ? $this->fetch() : [];
+        [$active, $needingDomain] = $this->stripe->configured() ? $this->fetch() : [[], []];
 
-        $this->save($active);
+        $this->save($active, $needingDomain);
 
         return $active;
     }
@@ -54,11 +70,11 @@ class StripePaymentMethodsService
     /** For when the Stripe account changes: the saved list is another account's. */
     public function forget(): void
     {
-        $this->save([]);
+        $this->save([], []);
     }
 
     /**
-     * @return list<string>
+     * @return array{0: list<string>, 1: list<string>} active methods, then ones waiting for the domain
      */
     private function fetch(): array
     {
@@ -67,23 +83,22 @@ class StripePaymentMethodsService
         $configuration = $this->defaultConfiguration($client);
 
         if ($configuration === null) {
-            return [];
+            return [[], []];
         }
 
         $domain = $client->paymentMethodDomains->all([
-            'domain_name' => parse_url((string) config('app.url'), PHP_URL_HOST),
+            'domain_name' => $this->domain(),
             'enabled' => true,
         ])->data[0] ?? null;
 
-        return array_values(array_filter(self::DISPLAYABLE, function (string $method) use ($configuration, $domain): bool {
-            // "available" is Stripe's own verdict: switched on and allowed for this account.
-            if (! ($configuration[$method]['available'] ?? false)) {
-                return false;
-            }
+        // "available" is Stripe's own verdict: switched on and allowed for this account.
+        $available = array_filter(self::DISPLAYABLE, fn (string $method) => $configuration[$method]['available'] ?? false);
+        $needingDomain = array_filter(
+            $available,
+            fn (string $method) => in_array($method, self::NEEDS_REGISTERED_DOMAIN, true) && ($domain[$method]['status'] ?? null) !== 'active',
+        );
 
-            return ! in_array($method, self::NEEDS_REGISTERED_DOMAIN, true)
-                || ($domain[$method]['status'] ?? null) === 'active';
-        }));
+        return [array_values(array_diff($available, $needingDomain)), array_values($needingDomain)];
     }
 
     /** The one checkout uses, since its payments don't name another. */
@@ -99,10 +114,12 @@ class StripePaymentMethodsService
     }
 
     /**
-     * @param  list<string>  $methods
+     * @param  list<string>  $active
+     * @param  list<string>  $needingDomain
      */
-    private function save(array $methods): void
+    private function save(array $active, array $needingDomain): void
     {
-        AppSetting::set(self::SETTING_KEY, json_encode($methods));
+        AppSetting::set(self::SETTING_KEY, json_encode($active));
+        AppSetting::set(self::NEEDS_DOMAIN_SETTING_KEY, json_encode($needingDomain));
     }
 }

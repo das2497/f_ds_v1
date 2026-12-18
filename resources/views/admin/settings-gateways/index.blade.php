@@ -5,6 +5,9 @@
     @if (session('status'))
         <div class="alert alert-success">{{ session('status') }}</div>
     @endif
+    @error('stripe_icons')
+        <div class="alert alert-danger">{{ $message }}</div>
+    @enderror
 
     <div class="card-surface p-3 mb-4 d-flex flex-row align-items-start gap-2" style="background:#FEF2F2;border-color:#FECACA">
         <i class="bi bi-shield-exclamation text-danger"></i>
@@ -265,6 +268,20 @@
 
         <button type="submit" class="btn btn-accent">Save Changes</button>
     </form>
+
+    @php $methodNames = fn (array $methods) => collect($methods)->map(fn ($method) => Str::headline($method))->implode(', '); @endphp
+    <div class="table-admin p-4 mb-3">
+        <h6 class="mb-3"><i class="bi bi-credit-card me-2 text-accent"></i>Storefront Payment Icons</h6>
+        <div class="small text-muted-slate mb-3">The shop shows icons for the payment methods switched on in Stripe. They update every hour, or right away with the button below.</div>
+        <div class="small mb-2"><strong>Showing now:</strong> {{ $methodNames($paymentMethods->active()) ?: 'none' }}</div>
+        @if ($paymentMethods->needingDomain())
+            <div class="small mb-2"><strong>Waiting for your domain:</strong> {{ $methodNames($paymentMethods->needingDomain()) }}. Add <code>{{ $paymentMethods->domain() }}</code> under Payment method domains in Stripe, in the same mode (test or live) as your keys, then refresh.</div>
+        @endif
+        <form action="{{ route('admin.settings-gateways.payment-icons') }}" method="POST" class="mt-3">
+            @csrf
+            <button type="submit" class="btn btn-outline-secondary btn-sm">Refresh icons from Stripe now</button>
+        </form>
+    </div>
 
     <div class="table-admin p-4 mb-3">
         <h6 class="mb-3"><i class="bi bi-arrow-repeat me-2 text-accent"></i>Google Sheets Backfill</h6>
