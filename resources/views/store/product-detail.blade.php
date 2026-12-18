@@ -1,6 +1,10 @@
 @php
     use App\Services\Seo\StructuredData;
 
+    // Filled in for display only (never saved): AliExpress imports can have
+    // the size in the variant's name but not yet in its size field.
+    $product->variants->filter(fn ($v) => blank($v->size))->each(fn ($v) => $v->size = $v->sizeFromOptionLabel());
+
     $inStock = $product->variants->contains(fn ($v) => $v->stock_status !== 'out_of_stock');
     $defaultVariant = $product->variants->first(fn ($v) => $v->stock_status !== 'out_of_stock') ?? $product->variants->first();
     // The badge below must track whichever variant is actually selected —

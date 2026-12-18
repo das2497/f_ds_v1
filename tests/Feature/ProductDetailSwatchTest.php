@@ -221,6 +221,22 @@ class ProductDetailSwatchTest extends TestCase
         $this->get(route('products.show', $missingSize))->assertDontSee('data-size-key="', false);
     }
 
+    public function test_a_blank_size_is_read_from_the_variant_name_for_the_size_picker(): void
+    {
+        $product = $this->productWithVariants([
+            ['color' => 'paper cups', 'size' => null, 'option_label' => 'paper cups / 10pcs (Capacity: 10pcs: 10pcs)'],
+            ['color' => 'paper cups', 'size' => null, 'option_label' => 'paper cups / 30pcs (Capacity: 10pcs: 30pcs)'],
+        ]);
+
+        $this->get(route('products.show', $product))->assertOk()
+            ->assertSee('data-size-key="10pcs"', false)
+            ->assertSee('data-size-key="30pcs"', false);
+
+        $product->variants()->first()->update(['option_label' => 'paper cups / China (Ships From: China)']);
+
+        $this->get(route('products.show', $product))->assertOk()->assertDontSee('data-size-key="', false);
+    }
+
     public function test_designs_sharing_a_color_name_each_get_a_swatch_beside_the_size_picker(): void
     {
         $product = $this->productWithVariants([
