@@ -11,6 +11,7 @@ use App\Models\ProductVariant;
 use App\Models\ProductVariantSourceSku;
 use App\Models\TaxRate;
 use App\Rules\FullName;
+use App\Services\Html\DescriptionSanitizer;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -118,22 +119,7 @@ class AliExpressService
      */
     public function getProduct(string $productId): array
     {
-        $result = $this->call('aliexpress.ds.product.get', [
-            'product_id' => $productId,
-            'ship_to_country' => 'US',
-            'target_currency' => 'USD',
-            'target_language' => 'en',
-        ]);
-
-        $product = $result['result'] ?? null;
-
-        if (! is_array($product)) {
-            if (self::saysProductMissing($result['rsp_msg'] ?? null)) {
-                throw VendorApiException::productMissing('AliExpress', $result['rsp_msg']);
-            }
-
-            throw VendorApiException::requestRejected('AliExpress', $result['rsp_msg'] ?? 'product not found', $result['rsp_code'] ?? null);
-        }
+        $product = $this->fetchProduct($productId);
 
         $skus = collect($this->listOf($product['ae_item_sku_info_dtos'] ?? null))
             ->filter(fn ($sku) => is_array($sku))
@@ -171,6 +157,66 @@ class AliExpressService
             'on_sale' => in_array(strtolower((string) ($product['ae_item_base_info_dto']['product_status_type'] ?? 'onselling')), ['', 'onselling'], true),
             'skus' => $skus,
         ];
+    }
+
+    /**
+     * What the listing says about the item itself: its title, the
+     * seller's description as plain text (blank when it's all pictures),
+     * and the spec sheet and package details AliExpress holds.
+     *
+     * @return array{title: ?string, description: string, attributes: array<int, array{name: string, value: string}>, package: array<string, string>}
+     */
+    public function getListingDetails(string $productId): array
+    {
+        $product = $this->fetchProduct($productId);
+        $info = $product['ae_item_base_info_dto'] ?? [];
+        $package = $product['package_info_dto'] ?? [];
+
+        return [
+            'title' => $info['subject'] ?? null,
+            'description' => DescriptionSanitizer::toPlainText(
+                preg_replace('/<(script|style)\b.*?<\/\1>/is', '', (string) (($info['detail'] ?? null) ?: ($info['mobile_detail'] ?? '')))
+            ),
+            'attributes' => collect($this->listOf($product['ae_item_properties'] ?? null))
+                ->filter(fn ($attribute) => is_array($attribute) && filled($attribute['attr_name'] ?? null) && filled($attribute['attr_value'] ?? null))
+                ->map(fn (array $attribute) => [
+                    'name' => (string) $attribute['attr_name'],
+                    'value' => trim($attribute['attr_value'].' '.($attribute['attr_value_unit'] ?? '')),
+                ])
+                ->values()
+                ->all(),
+            'package' => collect([
+                'gross_weight_kg' => $package['gross_weight'] ?? null,
+                'length_cm' => $package['package_length'] ?? null,
+                'width_cm' => $package['package_width'] ?? null,
+                'height_cm' => $package['package_height'] ?? null,
+            ])->filter(fn ($value) => filled($value))->map(fn ($value) => (string) $value)->all(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function fetchProduct(string $productId): array
+    {
+        $result = $this->call('aliexpress.ds.product.get', [
+            'product_id' => $productId,
+            'ship_to_country' => 'US',
+            'target_currency' => 'USD',
+            'target_language' => 'en',
+        ]);
+
+        $product = $result['result'] ?? null;
+
+        if (! is_array($product)) {
+            if (self::saysProductMissing($result['rsp_msg'] ?? null)) {
+                throw VendorApiException::productMissing('AliExpress', $result['rsp_msg']);
+            }
+
+            throw VendorApiException::requestRejected('AliExpress', $result['rsp_msg'] ?? 'product not found', $result['rsp_code'] ?? null);
+        }
+
+        return $product;
     }
 
     private static function saysProductMissing(mixed $message): bool

@@ -136,7 +136,8 @@
                 @endif
 
                 <div class="table-admin p-4 mb-3">
-                    <h6 class="mb-3">Shop Listing Details</h6>
+                    @php $aiSource = \App\Services\AI\ProductListingWriter::sourceName($product); @endphp
+                    @include('admin.products._listing-header', ['aiUrl' => $aiSource ? route('admin.products.ai-listing', $product) : null])
                     <div class="row g-3">
                         <div class="col-12">
                             <label class="form-label small">Shop Title</label>

@@ -37,7 +37,7 @@
                 </div>
 
                 <div class="table-admin p-4 mb-3">
-                    <h6 class="mb-3"><i class="bi bi-card-text me-2 text-muted-slate"></i>Shop Listing Details</h6>
+                    @include('admin.products._listing-header', ['aiUrl' => route('admin.products.ai-listing.draft'), 'aiSource' => 'AliExpress'])
                     <div class="row g-3">
                         <div class="col-12">
                             <label class="form-label small">Shop Title</label>

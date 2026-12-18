@@ -4,8 +4,6 @@ namespace App\Services\AI;
 
 use App\Exceptions\VendorApiException;
 use App\Models\AiProductScore;
-use App\Models\AppSetting;
-use Illuminate\Support\Facades\Http;
 
 /**
  * Scores a sourced product candidate using Ollama Cloud (an OpenAI-compatible
@@ -19,21 +17,11 @@ use Illuminate\Support\Facades\Http;
  */
 class ProductScoringService
 {
-    private const BASE_URL = 'https://ollama.com/v1';
+    public function __construct(private readonly OllamaJsonClient $ollama) {}
 
     public function configured(): bool
     {
-        return filled($this->apiKey());
-    }
-
-    private function apiKey(): ?string
-    {
-        return AppSetting::get('ollama.api_key') ?: config('services.ollama.api_key');
-    }
-
-    private function model(): string
-    {
-        return AppSetting::get('ollama.model') ?: config('services.ollama.model');
+        return $this->ollama->configured();
     }
 
     /**
@@ -83,26 +71,9 @@ class ProductScoringService
      */
     private function requestScore(array $input): array
     {
-        if (! $this->configured()) {
-            throw VendorApiException::notConfigured('Ollama Cloud');
-        }
+        $parsed = $this->ollama->ask($this->systemPrompt(), $input, timeout: 30);
 
-        $response = Http::withToken($this->apiKey())
-            ->baseUrl(self::BASE_URL)
-            ->timeout(30)
-            ->throw()
-            ->post('/chat/completions', [
-                'model' => $this->model(),
-                'response_format' => ['type' => 'json_object'],
-                'messages' => [
-                    ['role' => 'system', 'content' => $this->systemPrompt()],
-                    ['role' => 'user', 'content' => json_encode($input)],
-                ],
-            ]);
-
-        $parsed = json_decode($this->stripMarkdownFence((string) $response->json('choices.0.message.content')), true);
-
-        if (! is_array($parsed) || ! isset($parsed['score'])) {
+        if (! isset($parsed['score'])) {
             throw new VendorApiException('Ollama Cloud returned a response that could not be parsed as a score.');
         }
 
@@ -115,24 +86,6 @@ class ProductScoringService
                 ? (float) $parsed['suggested_price']
                 : null,
         ];
-    }
-
-    /**
-     * `response_format: json_object` isn't strictly enforced by every
-     * Ollama Cloud model — gemma4:31b, despite being told to reply with
-     * only JSON, still wraps it in a ```json ... ``` markdown fence. Strip
-     * that before decoding rather than failing the whole score.
-     */
-    private function stripMarkdownFence(string $content): string
-    {
-        $content = trim($content);
-
-        if (str_starts_with($content, '```')) {
-            $content = preg_replace('/^```[a-zA-Z]*\s*/', '', $content);
-            $content = preg_replace('/```\s*$/', '', (string) $content);
-        }
-
-        return trim((string) $content);
     }
 
     private function systemPrompt(): string

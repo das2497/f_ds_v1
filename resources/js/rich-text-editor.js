@@ -840,6 +840,17 @@ function setupEditor(wrap) {
         }
     });
 
+    // Lets a script on the page replace the whole text as one undoable edit.
+    wrap.addEventListener('rte:set-html', (event) => {
+        if (!code.hidden) {
+            toggleCodeView();
+        }
+        record();
+        selectImage(null);
+        surface.innerHTML = cleanHtml(event.detail, true);
+        record();
+    });
+
     // Also catches scripts on the page filling in the surface directly, such
     // as the AliExpress prefill.
     new MutationObserver(refreshCount).observe(surface, { childList: true, characterData: true, subtree: true });
