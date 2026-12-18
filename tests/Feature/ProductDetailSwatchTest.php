@@ -67,8 +67,10 @@ class ProductDetailSwatchTest extends TestCase
         // The color swatch is the variant's own photo, not a dot or a pill…
         $response->assertSee('swatch-color-image', false);
         $response->assertSee('src="https://example.com/blue.jpg"', false);
-        // …and the "Variant: Blue" label reflects the selected variant's name.
-        $response->assertSee('Variant: <span data-selected-color-label>Blue</span>', false);
+        // …and the selected variant's details are shown, hiding the blank size.
+        $response->assertSee('Variant: <span data-selected-detail-value>Blue</span>', false);
+        $response->assertSee('Color: <span data-selected-detail-value>Blue</span>', false);
+        $response->assertSee('data-selected-detail="size" hidden', false);
     }
 
     public function test_the_selected_label_shows_the_variants_size_alongside_its_color(): void
@@ -90,9 +92,11 @@ class ProductDetailSwatchTest extends TestCase
         $response = $this->get(route('products.show', $product));
 
         $response->assertOk();
-        // The default label shows the full "Color / Size" combo, not just
-        // the bare color, so the size picked is visible up front.
-        $response->assertSee('Variant: <span data-selected-color-label>Black / AirPods Pro</span>', false);
+        // Name, color and size are each shown, so the size picked is visible
+        // up front.
+        $response->assertSee('Variant: <span data-selected-detail-value>Black / AirPods Pro</span>', false);
+        $response->assertSee('Color: <span data-selected-detail-value>Black</span>', false);
+        $response->assertSee('Size: <span data-selected-detail-value>AirPods Pro</span>', false);
     }
 
     public function test_the_selected_label_uses_the_size_field_even_when_option_label_is_stale(): void
@@ -118,9 +122,10 @@ class ProductDetailSwatchTest extends TestCase
         $response = $this->get(route('products.show', $product));
 
         $response->assertOk();
-        // The label is built from color + size directly, so it reflects the
-        // size even though option_label itself never caught up.
-        $response->assertSee('Variant: <span data-selected-color-label>Blue / 10*30 cm</span>', false);
+        // The size is read from its own field, so it is shown even though
+        // option_label itself never caught up.
+        $response->assertSee('Variant: <span data-selected-detail-value>Blue</span>', false);
+        $response->assertSee('Size: <span data-selected-detail-value>10*30 cm</span>', false);
     }
 
     /**
@@ -165,7 +170,7 @@ class ProductDetailSwatchTest extends TestCase
         $response->assertSee('Color: <span data-selected-color>Grey</span>', false)
             ->assertSee('Size: <span data-selected-size>Small</span>', false)
             ->assertSee('src="https://example.com/grey.jpg"', false)
-            ->assertDontSee('data-selected-color-label>', false);
+            ->assertDontSee('data-selected-detail="', false);
     }
 
     public function test_sizes_are_listed_in_wearing_order_and_numbers_sort_naturally(): void
@@ -244,7 +249,9 @@ class ProductDetailSwatchTest extends TestCase
         // rather than being skipped for lacking a color.
         $response->assertSee('data-variant-id="'.$flower->id.'"', false);
         $response->assertSee('data-variant-id="'.$blosso->id.'"', false);
-        $response->assertSee('Variant: <span data-selected-color-label>Flower / 68x88in</span>', false);
+        $response->assertSee('Variant: <span data-selected-detail-value>Flower</span>', false);
+        $response->assertSee('data-selected-detail="color" hidden', false);
+        $response->assertSee('Size: <span data-selected-detail-value>68x88in</span>', false);
     }
 
     public function test_the_default_selected_swatch_matches_the_in_stock_variant_even_when_its_not_first(): void

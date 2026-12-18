@@ -8,14 +8,20 @@
     // shopper who picks an out-of-stock color doesn't see "In Stock" at the
     // top while "sold out" shows next to the swatches.
     $defaultVariantInStock = ($defaultVariant?->stock_status ?? 'out_of_stock') !== 'out_of_stock';
-    // Shown next to "Variant:" when a swatch is selected, built from the
-    // variant's own color + size when a color is set — falling back to its
+    // Names each swatch in the combined grid, built from the variant's own
+    // color + size when a color is set — falling back to its
     // name (option_label) when it isn't, since admins often leave color
     // blank, which used to hide the picker entirely for products (e.g.
     // bedding sets) that only vary by pattern name and size.
     $variantGroup = fn ($v) => $v->color ?: $v->option_label;
     $variantLabel = fn ($v) => collect([$variantGroup($v), $v->size])->filter()->implode(' / ') ?: 'Variant';
-    $defaultSelectionLabel = $defaultVariant ? $variantLabel($defaultVariant) : null;
+    // The combined grid spells out the selected variant's name, color and
+    // size separately; whichever of them is blank is hidden.
+    $selectionDetails = [
+        'name' => ['heading' => 'Variant', 'value' => $defaultVariant?->option_label],
+        'color' => ['heading' => 'Color', 'value' => $defaultVariant?->color],
+        'size' => ['heading' => 'Size', 'value' => $defaultVariant?->size],
+    ];
     // The swatch grid groups every same-color (or, lacking a color,
     // same-name) variant together (then by size) instead of showing them in
     // raw database order, which otherwise scatters e.g. "Black", "Grey",
@@ -44,7 +50,7 @@
         'size_key' => $optionKey($v->size),
         'color' => $v->color,
         'size' => $v->size,
-        'label' => $variantLabel($v),
+        'name' => $v->option_label,
         'in_stock' => $v->stock_status !== 'out_of_stock',
         // Falls back to a same-group sibling's photo when this variant has
         // none of its own, matching the image shown on its swatch below.
@@ -221,7 +227,11 @@
           </fieldset>
         @elseif ($swatchVariants->isNotEmpty())
           <fieldset class="mb-4">
-            <legend class="small fw-semibold mb-2 pdp-option-legend">Variant: <span data-selected-color-label>{{ $defaultSelectionLabel }}</span></legend>
+            <legend class="small fw-semibold mb-2 pdp-option-legend d-flex flex-wrap column-gap-3 row-gap-1">
+              @foreach ($selectionDetails as $detailKey => $detail)
+                <span data-selected-detail="{{ $detailKey }}"{{ blank($detail['value']) ? ' hidden' : '' }}>{{ $detail['heading'] }}: <span data-selected-detail-value>{{ $detail['value'] }}</span></span>
+              @endforeach
+            </legend>
             <div class="d-flex flex-wrap gap-2" data-swatch-group="color">
               {{-- Every variant gets its own thumbnail (not deduplicated by
                    color/name) — two variants of the same pattern but a
@@ -484,7 +494,7 @@
     // #addToCartForm via their `form` attribute from outside it.
     var submitButtons = document.querySelectorAll('[data-buy-button]');
     var message = document.querySelector('[data-variant-message]');
-    var selectedColorLabel = document.querySelector('[data-selected-color-label]');
+    var selectedDetails = document.querySelectorAll('[data-selected-detail]');
     var currentPriceEl = document.querySelector('[data-current-price]');
     var stickyPriceEl = document.querySelector('[data-sticky-price]');
     var comparePriceWrap = document.querySelector('[data-compare-price-wrap]');
@@ -553,7 +563,11 @@
     function selectVariant(variant) {
       if (!variant) return;
       hiddenInput.value = variant.id;
-      if (selectedColorLabel) selectedColorLabel.textContent = variant.label || '';
+      selectedDetails.forEach(function (el) {
+        var value = (variant[el.dataset.selectedDetail] || '').trim();
+        el.querySelector('[data-selected-detail-value]').textContent = value;
+        el.hidden = value === '';
+      });
       submitButtons.forEach(function (btn) { btn.disabled = !variant.in_stock; });
       if (message) message.textContent = variant.in_stock ? '' : 'This option is sold out — try another.';
       updateOptionPickers(variant);
