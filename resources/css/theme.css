@@ -1991,21 +1991,6 @@ body {
 }
 .mega-nav__promo a:hover { text-decoration: underline; }
 
-.footer-newsletter {
-  background: var(--color-primary);
-  color: #fff;
-  padding: 2.25rem 0;
-}
-.footer-newsletter h5 { color: #fff; }
-.footer-newsletter .form-control {
-  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
-  border: none;
-  padding: 0.7rem 1.1rem;
-}
-.footer-newsletter .btn-accent {
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
-}
-
 .footer-trust-row {
   border-bottom: 1px solid var(--color-border);
   padding: 1.5rem 0;
@@ -2761,19 +2746,17 @@ html[data-theme="dark"] .admin-body .pagination {
   outline-offset: 2px;
   box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.18);
 }
-.site-topbar :focus-visible,
-.footer-newsletter :focus-visible {
+.site-topbar :focus-visible {
   outline-color: #fff;
 }
 
 /* ---------- Headings that stay on the body font ----------
-   Product names, footer column labels and the newsletter lead-in are real
+   Product names and footer column labels are real
    headings for document structure, but they are UI labels visually — the
    Fraunces display face is reserved for page and section headings. */
 
 .storefront .product-card__title,
 .storefront .site-footer h3,
-.storefront .footer-newsletter h2,
 .storefront .filter-group-heading,
 .storefront .offcanvas-header h2 {
   font-family: var(--font-body);

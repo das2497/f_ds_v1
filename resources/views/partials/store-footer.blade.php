@@ -11,29 +11,6 @@
     $footerCategories = ($navCategories ?? collect())->take(4);
 @endphp
 
-@guest
-  <div class="footer-newsletter">
-    <div class="container">
-      <div class="row align-items-center g-3">
-        <div class="col-md-6">
-          <h2 class="h5 mb-1">Get 10% off your first order</h2>
-          <p class="mb-0 small" style="color:#cbd5e1">Create a free account for restocks, new arrivals &amp; exclusive deals.</p>
-        </div>
-        <div class="col-md-6">
-          {{-- Carries the address straight into the signup form rather than
-               posting to a list we do not yet have. --}}
-          <form class="d-flex" action="{{ route('register') }}" method="GET">
-            <label for="newsletterEmail" class="visually-hidden">Email address</label>
-            <input type="email" name="email" id="newsletterEmail" class="form-control"
-                   placeholder="Enter your email" autocomplete="email" required>
-            <button type="submit" class="btn btn-accent px-4">Sign Up</button>
-          </form>
-        </div>
-      </div>
-    </div>
-  </div>
-@endguest
-
 <footer class="site-footer pt-4 pb-4">
   <div class="container">
     <h2 class="visually-hidden">{{ $storeName }} site information</h2>
