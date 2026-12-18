@@ -127,8 +127,13 @@
     var csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 
     function updateCartBadge(count) {
-      var badge = document.querySelector('a[title="Cart"] .cart-badge');
-      if (badge) badge.textContent = count;
+      var badge = document.querySelector('[data-cart-badge]');
+      if (badge) {
+        badge.textContent = count;
+        badge.classList.toggle('d-none', Number(count) < 1);
+      }
+      var link = document.querySelector('[data-cart-link]');
+      if (link) link.setAttribute('aria-label', 'Cart (' + count + ' items)');
     }
 
     function updateItemCountLabel(count) {

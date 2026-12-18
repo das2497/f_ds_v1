@@ -67,9 +67,8 @@ document.addEventListener("DOMContentLoaded", function () {
     window.addEventListener("resize", syncArrows);
   });
 
-  // Desktop category mega-nav — the link row scrolls horizontally (see
-  // theme.css), so dropdown panels are position: fixed and placed here
-  // instead of relying on CSS top/left relative to the scrolled item.
+  // Desktop category mega-nav — dropdown panels are position: fixed (see
+  // theme.css), so they are placed here to keep them inside the viewport.
   var megaNavList = document.querySelector(".mega-nav__list");
   if (megaNavList) {
     megaNavList.querySelectorAll(".mega-nav__item").forEach(function (item) {
@@ -81,6 +80,71 @@ document.addEventListener("DOMContentLoaded", function () {
         panel.style.top = rect.bottom + "px";
         panel.style.left = Math.max(16, Math.min(rect.left, maxLeft)) + "px";
       });
+    });
+  }
+
+  // Categories that don't fit on one line move into the "More" dropdown.
+  var priorityNav = document.querySelector("[data-priority-nav]");
+  var navMore = priorityNav && priorityNav.querySelector("[data-nav-more]");
+  if (navMore) {
+    var navMoreButton = navMore.querySelector("button");
+    var navCategoryItems = Array.from(priorityNav.querySelectorAll("[data-nav-category]"));
+    var navMoreGroups = Array.from(navMore.querySelectorAll("[data-nav-more-category]"));
+
+    var setMoreOpen = function (open) {
+      navMore.classList.toggle("is-open", open);
+      navMoreButton.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+
+    var fitNav = function () {
+      if (!priorityNav.clientWidth) return; // hidden below the lg breakpoint
+      navCategoryItems.forEach(function (item) { item.classList.remove("d-none"); });
+      navMore.classList.add("d-none");
+
+      var visibleCount = navCategoryItems.length;
+      if (priorityNav.scrollWidth > priorityNav.clientWidth) {
+        navMore.classList.remove("d-none");
+        while (visibleCount > 0 && priorityNav.scrollWidth > priorityNav.clientWidth) {
+          visibleCount--;
+          navCategoryItems[visibleCount].classList.add("d-none");
+        }
+      }
+
+      var activeInMore = false;
+      navMoreGroups.forEach(function (group, index) {
+        group.classList.toggle("d-none", index < visibleCount);
+        if (index >= visibleCount && group.querySelector("[aria-current]")) activeInMore = true;
+      });
+      navMoreButton.classList.toggle("active", activeInMore);
+    };
+
+    fitNav();
+    window.addEventListener("resize", fitNav);
+    // Text widths change once the web font replaces the fallback.
+    if (document.fonts) document.fonts.ready.then(fitNav);
+
+    navMore.addEventListener("pointerenter", function (e) {
+      if (e.pointerType === "mouse") setMoreOpen(true);
+    });
+    navMore.addEventListener("pointerleave", function (e) {
+      if (e.pointerType === "mouse") setMoreOpen(false);
+    });
+    navMoreButton.addEventListener("click", function (e) {
+      // A mouse has already opened it by hovering; keyboard and touch toggle.
+      var isMouse = e.pointerType === "mouse" && e.detail > 0;
+      setMoreOpen(isMouse || !navMore.classList.contains("is-open"));
+    });
+    document.addEventListener("click", function (e) {
+      if (!navMore.contains(e.target)) setMoreOpen(false);
+    });
+    navMore.addEventListener("focusout", function (e) {
+      if (e.relatedTarget && !navMore.contains(e.relatedTarget)) setMoreOpen(false);
+    });
+    navMore.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        setMoreOpen(false);
+        navMoreButton.focus();
+      }
     });
   }
 
@@ -96,10 +160,11 @@ document.addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll("[data-action='mock-add-to-cart']").forEach(function (btn) {
     btn.addEventListener("click", function (e) {
       e.preventDefault();
-      var badge = document.querySelector(".cart-badge");
+      var badge = document.querySelector("[data-cart-badge]");
       if (badge) {
         var count = parseInt(badge.textContent || "0", 10) + 1;
         badge.textContent = count;
+        badge.classList.remove("d-none");
       }
       var original = btn.innerHTML;
       btn.innerHTML = "Added ✓";

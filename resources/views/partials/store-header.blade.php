@@ -13,42 +13,46 @@
 <header class="site-header py-3">
   <div class="container">
     <div class="row align-items-center g-3">
-      <div class="col-6 col-lg-2">
+      <div class="col-auto">
         <a class="navbar-brand" href="{{ route('home') }}" aria-label="{{ config('store.name') }} — back to home">
-          <img src="{{ asset('images/logo.jpeg') }}" alt="{{ config('store.name') }}" width="120" height="40">
+          <img src="{{ asset('images/logo.jpeg') }}" alt="{{ config('store.name') }}" width="144" height="40">
         </a>
       </div>
 
-      <div class="col-6 col-lg-2 order-lg-3 d-flex justify-content-end align-items-center gap-3">
+      <div class="col col-lg-auto order-lg-3 site-actions">
         @auth
           @if (auth()->user()->hasAnyRole(['admin', 'super-admin']))
-            <a href="{{ route('admin.dashboard') }}" class="text-dark fs-5" aria-label="Admin panel">
+            <a href="{{ route('admin.dashboard') }}" class="site-action" aria-label="Admin panel">
               <i class="bi bi-speedometer2" aria-hidden="true"></i>
+              <span class="site-action__label">Admin</span>
             </a>
           @endif
         @endauth
 
-        <a href="{{ auth()->check() ? route('account.dashboard') : route('login') }}" class="text-dark fs-5"
-           aria-label="{{ auth()->check() ? 'My account' : 'Sign in to your account' }}">
+        <a href="{{ auth()->check() ? route('account.dashboard') : route('login') }}" class="site-action"
+           aria-label="{{ auth()->check() ? 'Account' : 'Sign in to your account' }}">
           <i class="bi bi-person" aria-hidden="true"></i>
+          <span class="site-action__label">{{ auth()->check() ? 'Account' : 'Sign in' }}</span>
         </a>
 
-        <a href="{{ auth()->check() ? route('wishlist.index') : route('login') }}" class="text-dark fs-5 position-relative"
+        <a href="{{ auth()->check() ? route('wishlist.index') : route('login') }}" class="site-action"
            aria-label="Wishlist{{ $wishlistItemCount > 0 ? " ({$wishlistItemCount} items)" : ' (empty)' }}">
           <i class="bi bi-heart" aria-hidden="true"></i>
           @if ($wishlistItemCount > 0)
             <span class="cart-badge" aria-hidden="true">{{ $wishlistItemCount }}</span>
           @endif
+          <span class="site-action__label">Wishlist</span>
         </a>
 
-        <a href="{{ route('cart.index') }}" class="text-dark fs-5 position-relative"
-           aria-label="Shopping cart ({{ $cartItemCount }} items)">
+        <a href="{{ route('cart.index') }}" class="site-action" data-cart-link
+           aria-label="Cart ({{ $cartItemCount }} items)">
           <i class="bi bi-cart3" aria-hidden="true"></i>
-          <span class="cart-badge" aria-hidden="true">{{ $cartItemCount }}</span>
+          <span class="cart-badge @if ($cartItemCount < 1) d-none @endif" data-cart-badge aria-hidden="true">{{ $cartItemCount }}</span>
+          <span class="site-action__label">Cart</span>
         </a>
       </div>
 
-      <div class="col-12 col-lg-8 order-lg-2">
+      <div class="col-12 col-lg order-lg-2">
         <form class="site-search d-flex" role="search" action="{{ route('products.index') }}" method="GET">
           <label for="siteSearchInput" class="visually-hidden">Search products</label>
           <input type="search" name="q" id="siteSearchInput" class="form-control"
