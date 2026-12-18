@@ -21,8 +21,29 @@
     // raw database order, which otherwise scatters e.g. "Black", "Grey",
     // "Black" across the grid at random.
     $swatchVariants = $product->variants->sortBy(fn ($v) => [$variantGroup($v), $v->size])->values();
+    // Color and Size get separate pickers only when every variant has both
+    // and each pair is unique; otherwise a pair couldn't identify a single
+    // variant, so those products keep the one-swatch-per-variant grid.
+    $optionKey = fn (?string $value) => mb_strtolower(trim((string) $value));
+    $hasSplitOptions = $product->variants->count() > 1
+        && $product->variants->every(fn ($v) => $optionKey($v->color) !== '' && $optionKey($v->size) !== '')
+        && $product->variants->unique(fn ($v) => $optionKey($v->color).'|'.$optionKey($v->size))->count() === $product->variants->count();
+    $colorOptions = $hasSplitOptions ? $swatchVariants->groupBy(fn ($v) => $optionKey($v->color)) : collect();
+    // Clothing sizes run small to large; anything else sorts naturally, so
+    // "iPhone 9" comes before "iPhone 11".
+    $sizeRank = array_flip(['xxs', 'xs', 's', 'small', 'm', 'medium', 'l', 'large', 'xl', 'xxl', '2xl', 'xxxl', '3xl', '4xl', '5xl', '6xl']);
+    $sizeOptions = $hasSplitOptions
+        ? $product->variants->unique(fn ($v) => $optionKey($v->size))
+            ->sort(fn ($a, $b) => [$sizeRank[$optionKey($a->size)] ?? 99] <=> [$sizeRank[$optionKey($b->size)] ?? 99]
+                ?: strnatcasecmp($a->size, $b->size))
+            ->mapWithKeys(fn ($v) => [$optionKey($v->size) => trim($v->size)])
+        : collect();
     $variantOptions = $product->variants->map(fn ($v) => [
         'id' => $v->id,
+        'color_key' => $optionKey($v->color),
+        'size_key' => $optionKey($v->size),
+        'color' => $v->color,
+        'size' => $v->size,
         'label' => $variantLabel($v),
         'in_stock' => $v->stock_status !== 'out_of_stock',
         // Falls back to a same-group sibling's photo when this variant has
@@ -55,6 +76,13 @@
     $metaDescription = StructuredData::excerpt($product->meta_description, 160)
         ?: StructuredData::excerpt($product->description, 150)
         ?: $product->title.' — $'.number_format($product->price, 2).' at '.config('store.name').'. Secure Stripe checkout and fast, reliable delivery across the USA.';
+
+    $freeShippingThreshold = config('store.free_shipping_threshold');
+    $returnWindow = config('store.return_window_days');
+    // Printful items are made to order, which the Shipping & Refund Policy
+    // excludes from returns (unless damaged/defective) and promises to
+    // state on the product page.
+    $isReturnable = $product->source_vendor !== 'printful';
 
     $crumbs = [['name' => 'Home', 'url' => route('home')]];
     if ($product->category) {
@@ -124,52 +152,111 @@
               <i class="bi bi-box-seam" aria-hidden="true"></i>
             </div>
           @endif
+          @if ($isReturnable)
+            <span class="pdp-return-badge">
+              <strong>{{ $returnWindow }}</strong> <span>Day</span> <span>Returns</span>
+            </span>
+          @endif
         </div>
       </div>
     </div>
 
     <div class="col-lg-6">
-      <h1 class="h3 mb-2">{{ $product->title }}</h1>
-
-      @if ($product->category)
-        <p class="small text-muted-slate mb-2">
-          in <a href="{{ route('products.index', ['cat' => $product->category->slug]) }}" class="text-accent text-decoration-none">{{ $product->category->name }}</a>
-        </p>
+      @if ($reviewsCount)
+        <a href="#product-reviews" class="pdp-rating">
+          <span class="star-rating-display" aria-hidden="true">
+            @for ($i = 1; $i <= 5; $i++)
+              <i class="bi {{ $i <= round($averageRating) ? 'bi-star-fill' : 'bi-star' }}"></i>
+            @endfor
+          </span>
+          <span>Rated <strong>{{ number_format($averageRating, 1) }}/5</strong> from <strong>{{ number_format($reviewsCount) }}</strong> {{ $reviewsCount === 1 ? 'review' : 'reviews' }}</span>
+        </a>
       @endif
 
-      <div class="d-flex align-items-center gap-2 mb-3" data-stock-status aria-live="polite">
-        @if ($defaultVariantInStock)
-          <span class="text-success small"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> In Stock</span>
-        @else
-          <span class="text-danger small"><i class="bi bi-x-circle-fill" aria-hidden="true"></i> Out of Stock</span>
+      <h1 class="pdp-title">{{ $product->title }}</h1>
+
+      <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+        @if ($product->category)
+          <a href="{{ route('products.index', ['cat' => $product->category->slug]) }}" class="pdp-category-pill">{{ $product->category->name }}</a>
         @endif
+        <span data-stock-status aria-live="polite">
+          @if ($defaultVariantInStock)
+            <span class="text-success small"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> In Stock</span>
+          @else
+            <span class="text-danger small"><i class="bi bi-x-circle-fill" aria-hidden="true"></i> Out of Stock</span>
+          @endif
+        </span>
       </div>
 
-      <div class="mb-4" data-price-wrap>
-        <span class="product-card__price-current fs-2" data-current-price>
+      @if ($product->short_description)
+        <p class="pdp-short-description">{{ $product->short_description }}</p>
+      @endif
+
+      <div class="pdp-price" data-price-wrap>
+        <span class="product-card__price-current" data-current-price>
           <span class="visually-hidden">Price:</span>${{ number_format($defaultPrice, 2) }}
         </span>
-        <span data-compare-price-wrap style="{{ $isDiscounted ? '' : 'display:none' }}">
-          <span class="product-card__price-original fs-5 ms-2">
-            <span class="visually-hidden">Regular price:</span>${{ number_format($product->compare_at_price, 2) }}
+        <span class="pdp-price__compare" data-compare-price-wrap style="{{ $isDiscounted ? '' : 'display:none' }}">
+          <span class="product-card__price-original">
+            <span class="visually-hidden">Regular price:</span>${{ number_format((float) $product->compare_at_price, 2) }}
           </span>
-          <span class="badge-sale ms-2" data-percent-off>{{ $percentOff }}% OFF</span>
+          <span class="pdp-save-pill" data-percent-off>SAVE {{ $percentOff }}%</span>
         </span>
       </div>
+
+      @if ($product->highlights)
+        <ul class="pdp-highlights list-unstyled">
+          @foreach ($product->highlights as $highlight)
+            <li><i class="bi bi-patch-check-fill" aria-hidden="true"></i> {{ $highlight }}</li>
+          @endforeach
+        </ul>
+      @endif
 
       {{-- The color swatch grid can grow quite wide (every variant gets its
            own thumbnail), so it lives in its own full-width form here rather
            than sharing a flex row with the wishlist button — otherwise the
            heart gets squeezed out and wraps onto an awkward line of its own
            below "Add to Cart". The quantity/cart/wishlist controls are kept
-           together as their own compact row via the `form` attribute, which
+           together as their own block via the `form` attribute, which
            associates the (now sibling, not nested) inputs/button with
            #addToCartForm without needing to physically nest them inside it. --}}
       <form action="{{ route('cart.store') }}" method="POST" id="addToCartForm">
         @csrf
         <input type="hidden" name="product_variant_id" id="selectedVariantId" value="{{ $defaultVariant?->id }}">
 
-        @if ($swatchVariants->isNotEmpty())
+        @if ($hasSplitOptions)
+          <fieldset class="mb-3">
+            <legend class="small fw-semibold mb-2 pdp-option-legend">Color: <span data-selected-color>{{ $defaultVariant->color }}</span></legend>
+            <div class="d-flex flex-wrap gap-2" data-swatch-group="color">
+              @foreach ($colorOptions as $colorKey => $colorVariants)
+                @php
+                  $colorName = trim($colorVariants->first()->color);
+                  $colorImage = $colorVariants->first(fn ($v) => $v->image)?->image;
+                  $isSelectedColor = (string) $colorKey === $optionKey($defaultVariant->color);
+                  $isColorSoldOut = $colorVariants->every(fn ($v) => $v->stock_status === 'out_of_stock');
+                @endphp
+                <button type="button" class="swatch-option {{ $colorImage ? 'swatch-color-image' : 'swatch-color swatch-color--label' }} @if ($isSelectedColor) active @endif @if ($isColorSoldOut) is-sold-out @endif"
+                        data-color-key="{{ $colorKey }}"
+                        title="{{ $colorName }}"
+                        aria-pressed="{{ $isSelectedColor ? 'true' : 'false' }}"
+                        aria-label="Color: {{ $colorName }}{{ $isColorSoldOut ? ' (sold out)' : '' }}">@if ($colorImage)<img src="{{ $colorImage }}" alt="" loading="lazy" decoding="async">@else{{ $colorName }}@endif</button>
+              @endforeach
+            </div>
+          </fieldset>
+          <fieldset class="mb-4">
+            <legend class="small fw-semibold mb-2 pdp-option-legend">Size: <span data-selected-size>{{ $defaultVariant->size }}</span></legend>
+            <div class="d-flex flex-wrap gap-2 {{ $sizeOptions->count() > 12 ? 'pdp-options-scroll' : '' }}" data-swatch-group="size">
+              @foreach ($sizeOptions as $sizeKey => $sizeName)
+                @php $isSelectedSize = (string) $sizeKey === $optionKey($defaultVariant->size); @endphp
+                <button type="button" class="swatch-option swatch-color swatch-color--label @if ($isSelectedSize) active @endif"
+                        data-size-key="{{ $sizeKey }}"
+                        data-size-name="{{ $sizeName }}"
+                        aria-pressed="{{ $isSelectedSize ? 'true' : 'false' }}"
+                        aria-label="Size: {{ $sizeName }}">{{ $sizeName }}</button>
+              @endforeach
+            </div>
+          </fieldset>
+        @elseif ($swatchVariants->isNotEmpty())
           <fieldset class="mb-4">
             <legend class="small fw-semibold mb-2 pdp-option-legend">Variant: <span data-selected-color-label>{{ $defaultSelectionLabel }}</span></legend>
             <div class="d-flex flex-wrap gap-2" data-swatch-group="color">
@@ -210,11 +297,7 @@
         @endif
       </form>
 
-      {{-- On narrow screens the quantity stepper, "Add to Cart" and the
-           wishlist heart no longer fit comfortably on one line, so below
-           575px the button drops to its own full-width row (pdp-cart-actions
-           CSS) while the stepper and heart share a tidy row above it. --}}
-      <div class="d-flex align-items-center gap-3 mb-3 flex-wrap pdp-cart-actions" data-pdp-actions>
+      <div class="pdp-buy" data-pdp-actions>
         <div class="qty-stepper" data-qty-wrap>
           <button type="button" data-action="qty-decrease" aria-label="Decrease quantity">&minus;</button>
           <label for="qtyInput" class="visually-hidden">Quantity</label>
@@ -222,15 +305,8 @@
                  inputmode="numeric" autocomplete="off" pattern="[0-9]*">
           <button type="button" data-action="qty-increase" aria-label="Increase quantity">+</button>
         </div>
-        <button type="submit" form="addToCartForm" class="btn pdp-btn-outline flex-grow-1 pdp-cart-actions__submit" @disabled(! $inStock || ! $defaultVariant)>
-          <i class="bi bi-cart-plus me-1" aria-hidden="true"></i> Add to Cart
-        </button>
-        <button type="submit" form="addToCartForm" name="redirect_to" value="checkout" class="btn btn-accent flex-grow-1 pdp-cart-actions__submit" @disabled(! $inStock || ! $defaultVariant)>
-          Buy Now
-        </button>
-
         @auth
-          <form class="pdp-cart-actions__wishlist" action="{{ $isWishlisted ? route('wishlist.destroy', $product) : route('wishlist.store') }}" method="POST">
+          <form class="pdp-buy__wishlist" action="{{ $isWishlisted ? route('wishlist.destroy', $product) : route('wishlist.store') }}" method="POST">
             @csrf
             @if ($isWishlisted) @method('DELETE') @endif
             <input type="hidden" name="product_id" value="{{ $product->id }}">
@@ -241,40 +317,62 @@
             </button>
           </form>
         @else
-          <a href="{{ route('login') }}" class="product-card__wishlist pdp-cart-actions__wishlist position-static d-inline-flex align-items-center justify-content-center"
+          <a href="{{ route('login') }}" class="product-card__wishlist pdp-buy__wishlist position-static d-inline-flex align-items-center justify-content-center"
              style="width:44px;height:44px" aria-label="Sign in to save this product to your wishlist">
             <i class="bi bi-heart" aria-hidden="true"></i>
           </a>
         @endauth
-      </div>
-      <p class="small text-muted-slate mb-3" data-variant-message role="status"></p>
 
-      <ul class="pdp-trust-signals list-unstyled mb-4">
-        <li>
-          <i class="bi bi-truck" aria-hidden="true"></i>
-          @if ($product->price >= config('store.free_shipping_threshold'))
-            Free shipping — already qualifies
-          @else
-            Free shipping on orders over ${{ number_format(config('store.free_shipping_threshold'), 0) }}
-          @endif
-          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1 d-none d-sm-inline">Details</a>
-        </li>
-        <li>
-          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
-          Easy returns
-          <a href="{{ route('policies.shipping-refund') }}" class="text-accent text-decoration-none ms-1 d-none d-sm-inline">See policy</a>
-        </li>
-        <li><i class="bi bi-shield-lock" aria-hidden="true"></i> Secure checkout with Stripe</li>
-      </ul>
+        <button type="submit" form="addToCartForm" class="btn btn-accent pdp-buy__submit" data-buy-button @disabled(! $inStock || ! $defaultVariant)>
+          <i class="bi bi-cart3 me-2" aria-hidden="true"></i>Add to Cart
+        </button>
+        <button type="submit" form="addToCartForm" name="redirect_to" value="checkout" class="btn pdp-btn-outline pdp-buy__submit" data-buy-button @disabled(! $inStock || ! $defaultVariant)>
+          Buy Now
+        </button>
+      </div>
+      <p class="small text-danger text-center mb-0" data-variant-message role="status"></p>
+
+      <div class="pdp-payments">
+        <span class="pdp-payments__label"><i class="bi bi-shield-lock" aria-hidden="true"></i> Secure checkout with Stripe</span>
+        <span class="pdp-payments__cards">
+          <span>Visa</span><span>Mastercard</span><span>Amex</span>
+        </span>
+      </div>
+
+      {{-- Native <details> so these open without JavaScript and stay
+           searchable with the browser's find-in-page. --}}
+      <div class="pdp-accordion">
+        @if ($product->description)
+          <details open>
+            <summary><i class="bi bi-info-circle" aria-hidden="true"></i><h2>Details</h2></summary>
+            <div class="pdp-accordion__body vendor-description rich-content">{!! $product->description !!}</div>
+          </details>
+        @endif
+        <details>
+          <summary><i class="bi bi-truck" aria-hidden="true"></i><h2>Delivery Information</h2></summary>
+          <div class="pdp-accordion__body">
+            <p>Free shipping on orders over ${{ number_format($freeShippingThreshold, 0) }}. Below that, the exact cost is shown at checkout before you pay.</p>
+            <ul>
+              <li>Standard: typically 5–7 business days after dispatch</li>
+              <li>Express: typically 2–3 business days after dispatch</li>
+            </ul>
+            <a href="{{ route('policies.shipping-refund') }}#rates" class="text-accent">Shipping policy</a>
+          </div>
+        </details>
+        <details>
+          <summary><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i><h2>{{ $isReturnable ? $returnWindow.'-Day Returns' : 'Returns' }}</h2></summary>
+          <div class="pdp-accordion__body">
+            @if ($isReturnable)
+              <p>Not satisfied? Contact us within {{ $returnWindow }} days of delivery and we'll send you return instructions.</p>
+            @else
+              <p>This item is made to order, so it can only be returned if it arrives damaged or defective. Contact us within 7 days of delivery for a replacement or full refund.</p>
+            @endif
+            <a href="{{ route('policies.shipping-refund') }}#returns" class="text-accent">Returns policy</a>
+          </div>
+        </details>
+      </div>
     </div>
   </div>
-
-  @if ($product->description)
-    <section class="mt-5" aria-labelledby="product-description">
-      <h2 id="product-description" class="h5 mb-3">Product Description</h2>
-      <div class="vendor-description rich-content text-muted-slate">{!! $product->description !!}</div>
-    </section>
-  @endif
 
   <section class="mt-5" aria-labelledby="product-reviews" style="max-width:700px">
     <h2 id="product-reviews" class="h5 mb-3">Customer Reviews</h2>
@@ -402,9 +500,9 @@
     @endif
     <div class="pdp-sticky-bar__info flex-grow-1">
       <div class="small fw-semibold text-truncate">{{ $product->title }}</div>
-      <div class="product-card__price-current">${{ number_format($defaultPrice, 2) }}</div>
+      <div class="product-card__price-current" data-sticky-price>${{ number_format($defaultPrice, 2) }}</div>
     </div>
-    <button type="submit" form="addToCartForm" class="btn btn-accent pdp-sticky-bar__submit" @disabled(! $inStock || ! $defaultVariant)>
+    <button type="submit" form="addToCartForm" class="btn btn-accent pdp-sticky-bar__submit" data-buy-button @disabled(! $inStock || ! $defaultVariant)>
       <i class="bi bi-cart-plus me-1" aria-hidden="true"></i> <span class="d-none d-sm-inline">Add to </span>Cart
     </button>
   </div>
@@ -428,14 +526,14 @@
     var variants = @json($variantOptions);
     var compareAtPrice = @json($product->compare_at_price ? (float) $product->compare_at_price : null);
     var hiddenInput = document.getElementById('selectedVariantId');
-    // Lives next to the quantity stepper now rather than nested inside
-    // #addToCartForm (it submits that form via its `form` attribute), so it
-    // can't be found with a form-descendant selector any more.
-    var submitBtn = document.querySelector('button[form="addToCartForm"][type="submit"]');
+    // Add to Cart, Buy Now and the sticky bar's button all submit
+    // #addToCartForm via their `form` attribute from outside it.
+    var submitButtons = document.querySelectorAll('[data-buy-button]');
     var message = document.querySelector('[data-variant-message]');
     var selectedColorLabel = document.querySelector('[data-selected-color-label]');
     var mainImage = document.querySelector('[data-gallery-main]');
     var currentPriceEl = document.querySelector('[data-current-price]');
+    var stickyPriceEl = document.querySelector('[data-sticky-price]');
     var comparePriceWrap = document.querySelector('[data-compare-price-wrap]');
     var percentOffEl = document.querySelector('[data-percent-off]');
     var stockStatusEl = document.querySelector('[data-stock-status]');
@@ -458,11 +556,12 @@
     function updatePriceForVariant(variant) {
       if (!variant || !currentPriceEl) return;
       currentPriceEl.innerHTML = '<span class="visually-hidden">Price:</span>$' + variant.price.toFixed(2);
+      if (stickyPriceEl) stickyPriceEl.textContent = '$' + variant.price.toFixed(2);
 
       var isDiscounted = compareAtPrice !== null && compareAtPrice > variant.price;
       if (comparePriceWrap) comparePriceWrap.style.display = isDiscounted ? '' : 'none';
       if (isDiscounted && percentOffEl) {
-        percentOffEl.textContent = Math.round((1 - variant.price / compareAtPrice) * 100) + '% OFF';
+        percentOffEl.textContent = 'SAVE ' + Math.round((1 - variant.price / compareAtPrice) * 100) + '%';
       }
     }
 
@@ -476,15 +575,45 @@
       }
     }
 
-    // Each swatch is its own exact variant now (not a color shared across
-    // several variants), so selecting one is a direct id lookup rather than
-    // a color match.
+    var colorButtons = document.querySelectorAll('[data-color-key]');
+    var sizeButtons = document.querySelectorAll('[data-size-key]');
+    var selectedColorEl = document.querySelector('[data-selected-color]');
+    var selectedSizeEl = document.querySelector('[data-selected-size]');
+
+    function variantByOptions(colorKey, sizeKey) {
+      return variants.find(function (v) { return v.color_key === colorKey && v.size_key === sizeKey; });
+    }
+
+    function setActive(btn, isActive) {
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    }
+
+    // Separate Color / Size pickers: highlights the chosen pair and disables
+    // sizes the chosen color isn't made in. Sold-out sizes stay clickable so
+    // the shopper can see which one is out. No-op for the combined grid.
+    function updateOptionPickers(variant) {
+      if (selectedColorEl) selectedColorEl.textContent = variant.color;
+      if (selectedSizeEl) selectedSizeEl.textContent = variant.size;
+      colorButtons.forEach(function (btn) { setActive(btn, btn.dataset.colorKey === variant.color_key); });
+      sizeButtons.forEach(function (btn) {
+        var match = variantByOptions(variant.color_key, btn.dataset.sizeKey);
+        var soldOut = !!match && !match.in_stock;
+        setActive(btn, btn.dataset.sizeKey === variant.size_key);
+        btn.disabled = !match;
+        btn.classList.toggle('is-sold-out', soldOut);
+        btn.title = match ? '' : 'Not available in ' + variant.color;
+        btn.setAttribute('aria-label', 'Size: ' + btn.dataset.sizeName + (soldOut ? ' (sold out)' : ''));
+      });
+    }
+
     function selectVariant(variant) {
       if (!variant) return;
       hiddenInput.value = variant.id;
       if (selectedColorLabel) selectedColorLabel.textContent = variant.label || '';
-      if (submitBtn) submitBtn.disabled = !variant.in_stock;
+      submitButtons.forEach(function (btn) { btn.disabled = !variant.in_stock; });
       if (message) message.textContent = variant.in_stock ? '' : 'This option is sold out — try another.';
+      updateOptionPickers(variant);
       updateGalleryForVariant(variant);
       updatePriceForVariant(variant);
       updateStockBadgeForVariant(variant);
@@ -494,9 +623,30 @@
       return variants.find(function (v) { return v.id === id; });
     }
 
-    document.querySelectorAll('[data-swatch-group="color"] .swatch-option').forEach(function (el) {
+    document.querySelectorAll('.swatch-option[data-variant-id]').forEach(function (el) {
       el.addEventListener('click', function () {
         selectVariant(variantById(parseInt(el.dataset.variantId, 10)));
+      });
+    });
+
+    // Changing color keeps the current size when that color has it in stock,
+    // otherwise moves to the color's first in-stock size.
+    colorButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var current = variantById(parseInt(hiddenInput.value, 10));
+        var sameSize = variantByOptions(btn.dataset.colorKey, current ? current.size_key : '');
+        var candidates = Array.prototype.map.call(sizeButtons, function (sizeBtn) {
+          return variantByOptions(btn.dataset.colorKey, sizeBtn.dataset.sizeKey);
+        }).filter(Boolean);
+        var firstInStock = candidates.find(function (v) { return v.in_stock; });
+
+        selectVariant(sameSize && sameSize.in_stock ? sameSize : firstInStock || sameSize || candidates[0]);
+      });
+    });
+    sizeButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var current = variantById(parseInt(hiddenInput.value, 10));
+        if (current) selectVariant(variantByOptions(current.color_key, btn.dataset.sizeKey));
       });
     });
 

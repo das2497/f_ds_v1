@@ -302,6 +302,9 @@ class ProductController extends Controller
             'description' => ['nullable', 'string', 'max:60000'],
             'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string', 'max:320'],
+            'short_description' => ['nullable', 'string', 'max:200'],
+            'highlights' => ['nullable', 'array', 'max:3'],
+            'highlights.*' => ['nullable', 'string', 'max:80'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -345,6 +348,8 @@ class ProductController extends Controller
                 'description' => DescriptionSanitizer::sanitizeRich($validated['description'] ?? null),
                 'meta_title' => $this->normalizeMetaText($validated['meta_title'] ?? null),
                 'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
+                'short_description' => $this->normalizeMetaText($validated['short_description'] ?? null),
+                'highlights' => $this->normalizeHighlights($validated['highlights'] ?? []),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -384,6 +389,9 @@ class ProductController extends Controller
             'description' => ['nullable', 'string', 'max:60000'],
             'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string', 'max:320'],
+            'short_description' => ['nullable', 'string', 'max:200'],
+            'highlights' => ['nullable', 'array', 'max:3'],
+            'highlights.*' => ['nullable', 'string', 'max:80'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -439,6 +447,8 @@ class ProductController extends Controller
                 'description' => DescriptionSanitizer::sanitizeRich($validated['description'] ?? null),
                 'meta_title' => $this->normalizeMetaText($validated['meta_title'] ?? null),
                 'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
+                'short_description' => $this->normalizeMetaText($validated['short_description'] ?? null),
+                'highlights' => $this->normalizeHighlights($validated['highlights'] ?? []),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -848,6 +858,9 @@ class ProductController extends Controller
             'description' => ['nullable', 'string', 'max:60000'],
             'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string', 'max:320'],
+            'short_description' => ['nullable', 'string', 'max:200'],
+            'highlights' => ['nullable', 'array', 'max:3'],
+            'highlights.*' => ['nullable', 'string', 'max:80'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -919,6 +932,8 @@ class ProductController extends Controller
                 'description' => DescriptionSanitizer::sanitizeRich($validated['description'] ?? null),
                 'meta_title' => $this->normalizeMetaText($validated['meta_title'] ?? null),
                 'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
+                'short_description' => $this->normalizeMetaText($validated['short_description'] ?? null),
+                'highlights' => $this->normalizeHighlights($validated['highlights'] ?? []),
                 'category_id' => $validated['category_id'],
                 'subcategory_id' => $validated['subcategory_id'] ?? null,
                 'price' => $validated['price'],
@@ -1144,6 +1159,20 @@ class ProductController extends Controller
                 }
             },
         ];
+    }
+
+    /**
+     * Drops blank lines so the product page only lists benefits that were
+     * actually filled in; null when there are none.
+     *
+     * @param  array<int, string|null>  $highlights
+     * @return list<string>|null
+     */
+    private function normalizeHighlights(array $highlights): ?array
+    {
+        $filled = array_values(array_filter(array_map($this->normalizeMetaText(...), $highlights)));
+
+        return $filled ?: null;
     }
 
     private function uniqueSlug(string $title): string

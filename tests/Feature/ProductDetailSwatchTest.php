@@ -123,45 +123,10 @@ class ProductDetailSwatchTest extends TestCase
         $response->assertSee('Variant: <span data-selected-color-label>Blue / 10*30 cm</span>', false);
     }
 
-    public function test_swatches_are_grouped_by_color_instead_of_raw_database_order(): void
-    {
-        $product = Product::create([
-            'category_id' => $this->category()->id,
-            'title' => 'Scattered Colors Widget',
-            'slug' => 'scattered-colors-widget',
-            'price' => 25.88,
-            'images' => [],
-            'is_active' => true,
-        ]);
-        // Created out of color order on purpose (Black, Grey, Black) — the
-        // old raw-database-order grid would scatter them exactly like this.
-        $blackSmall = $product->variants()->create([
-            'sku' => 'SHB-BLACK-S', 'option_label' => 'Black / Small', 'color' => 'Black', 'size' => 'Small',
-            'image' => 'https://example.com/black-small.jpg', 'cost_price' => 5, 'stock_status' => 'in_stock', 'is_active' => true,
-        ]);
-        $greySmall = $product->variants()->create([
-            'sku' => 'SHB-GREY-S', 'option_label' => 'Grey / Small', 'color' => 'Grey', 'size' => 'Small',
-            'image' => 'https://example.com/grey-small.jpg', 'cost_price' => 5, 'stock_status' => 'in_stock', 'is_active' => true,
-        ]);
-        $blackLarge = $product->variants()->create([
-            'sku' => 'SHB-BLACK-L', 'option_label' => 'Black / Large', 'color' => 'Black', 'size' => 'Large',
-            'image' => 'https://example.com/black-large.jpg', 'cost_price' => 5, 'stock_status' => 'in_stock', 'is_active' => true,
-        ]);
-
-        $response = $this->get(route('products.show', $product));
-
-        $response->assertOk();
-        $html = $response->getContent();
-        // Both "Black" swatches must appear before "Grey" — grouped by
-        // color, not interleaved in the order they were created.
-        $blackSmallPos = strpos($html, 'data-variant-id="'.$blackSmall->id.'"');
-        $blackLargePos = strpos($html, 'data-variant-id="'.$blackLarge->id.'"');
-        $greySmallPos = strpos($html, 'data-variant-id="'.$greySmall->id.'"');
-        $this->assertLessThan($greySmallPos, $blackSmallPos);
-        $this->assertLessThan($greySmallPos, $blackLargePos);
-    }
-
-    public function test_every_variant_gets_its_own_swatch_even_when_colors_repeat(): void
+    /**
+     * @param  list<array<string, mixed>>  $variants
+     */
+    private function productWithVariants(array $variants): Product
     {
         $product = Product::create([
             'category_id' => $this->category()->id,
@@ -171,60 +136,82 @@ class ProductDetailSwatchTest extends TestCase
             'images' => [],
             'is_active' => true,
         ]);
-        // Two differently-sized variants sharing the same color — each has
-        // its own photo and must render as its own swatch, not collapse
-        // into a single "Grey and White" tile.
-        $small = $product->variants()->create([
-            'sku' => 'SHB-RUG-S', 'option_label' => 'Grey and White / Small', 'color' => 'Grey and White', 'size' => 'Small',
-            'image' => 'https://example.com/rug-small.jpg',
-            'cost_price' => 5, 'stock_status' => 'in_stock', 'is_active' => true,
-        ]);
-        $large = $product->variants()->create([
-            'sku' => 'SHB-RUG-L', 'option_label' => 'Grey and White / Large', 'color' => 'Grey and White', 'size' => 'Large',
-            'image' => 'https://example.com/rug-large.jpg',
-            'cost_price' => 5, 'stock_status' => 'in_stock', 'is_active' => true,
-        ]);
 
-        $response = $this->get(route('products.show', $product));
+        foreach ($variants as $index => $variant) {
+            $product->variants()->create([
+                'sku' => 'SHB-RUG-'.$index, 'option_label' => 'Rug', 'cost_price' => 5,
+                'stock_status' => 'in_stock', 'is_active' => true, ...$variant,
+            ]);
+        }
 
-        $response->assertOk();
-        $response->assertSee('data-variant-id="'.$small->id.'"', false);
-        $response->assertSee('data-variant-id="'.$large->id.'"', false);
-        $response->assertSee('src="https://example.com/rug-small.jpg"', false);
-        $response->assertSee('src="https://example.com/rug-large.jpg"', false);
+        return $product;
     }
 
-    public function test_a_variant_without_its_own_image_borrows_a_same_color_siblings_photo(): void
+    public function test_color_and_size_get_separate_pickers_without_repeating_a_color(): void
     {
-        $product = Product::create([
-            'category_id' => $this->category()->id,
-            'title' => 'Rug With A Missing Size Photo',
-            'slug' => 'rug-missing-size-photo',
-            'price' => 51.96,
-            'images' => [],
-            'is_active' => true,
-        ]);
-        $photographed = $product->variants()->create([
-            'sku' => 'SHB-RUG-S', 'option_label' => 'Grey / Small', 'color' => 'Grey', 'size' => 'Small',
-            'image' => 'https://example.com/rug-grey.jpg',
-            'cost_price' => 5, 'stock_status' => 'in_stock', 'is_active' => true,
-        ]);
-        $unphotographed = $product->variants()->create([
-            'sku' => 'SHB-RUG-L', 'option_label' => 'Grey / Large', 'color' => 'Grey', 'size' => 'Large',
-            'cost_price' => 5, 'stock_status' => 'in_stock', 'is_active' => true,
+        $product = $this->productWithVariants([
+            ['color' => 'Grey', 'size' => 'Small', 'image' => 'https://example.com/grey.jpg'],
+            ['color' => 'Black', 'size' => 'Small', 'image' => 'https://example.com/black.jpg'],
+            ['color' => 'Grey', 'size' => 'Large'],
         ]);
 
-        $response = $this->get(route('products.show', $product));
-
-        $response->assertOk();
-        // The "Large" variant has no photo of its own, so it still renders
-        // as an image swatch — using the "Small" variant's photo — rather
-        // than falling back to a plain "Grey" text pill.
-        $response->assertSee('data-variant-id="'.$unphotographed->id.'"', false);
-        $response->assertDontSee('swatch-color--label', false);
-
+        $response = $this->get(route('products.show', $product))->assertOk();
         $html = $response->getContent();
-        $this->assertSame(2, substr_count($html, 'src="https://example.com/rug-grey.jpg"'));
+
+        $this->assertSame(1, substr_count($html, 'data-color-key="grey"'));
+        $this->assertSame(1, substr_count($html, 'data-color-key="black"'));
+        $this->assertSame(1, substr_count($html, 'data-size-key="small"'));
+        $this->assertSame(1, substr_count($html, 'data-size-key="large"'));
+        $response->assertSee('Color: <span data-selected-color>Grey</span>', false)
+            ->assertSee('Size: <span data-selected-size>Small</span>', false)
+            ->assertSee('src="https://example.com/grey.jpg"', false)
+            ->assertDontSee('data-selected-color-label>', false);
+    }
+
+    public function test_sizes_are_listed_in_wearing_order_and_numbers_sort_naturally(): void
+    {
+        $product = $this->productWithVariants(array_map(
+            fn (string $size) => ['color' => 'Black', 'size' => $size],
+            ['XL', '11', 'M', 'S', '9', 'L'],
+        ));
+
+        $this->get(route('products.show', $product))->assertSeeInOrder([
+            'data-size-key="s"', 'data-size-key="m"', 'data-size-key="l"', 'data-size-key="xl"', 'data-size-key="9"', 'data-size-key="11"',
+        ], false);
+    }
+
+    public function test_the_separate_pickers_start_on_the_in_stock_variant(): void
+    {
+        $product = $this->productWithVariants([
+            ['color' => 'Grey', 'size' => 'Small', 'stock_status' => 'out_of_stock'],
+            ['color' => 'Black', 'size' => 'Large'],
+        ]);
+
+        $this->get(route('products.show', $product))
+            ->assertSee('Color: <span data-selected-color>Black</span>', false)
+            ->assertSee('Size: <span data-selected-size>Large</span>', false)
+            ->assertSee('aria-label="Color: Grey (sold out)"', false);
+    }
+
+    public function test_the_combined_grid_is_kept_when_color_and_size_cannot_identify_a_variant(): void
+    {
+        $missingSize = $this->productWithVariants([
+            ['color' => 'Grey', 'size' => 'Small', 'image' => 'https://example.com/rug-grey.jpg'],
+            ['color' => 'Grey', 'size' => null],
+        ]);
+
+        $response = $this->get(route('products.show', $missingSize))->assertOk();
+
+        $response->assertDontSee('data-size-key="', false);
+        foreach ($missingSize->variants as $variant) {
+            $response->assertSee('data-variant-id="'.$variant->id.'"', false);
+        }
+        // The variant without a photo borrows its same-color sibling's.
+        $this->assertSame(2, substr_count($response->getContent(), 'src="https://example.com/rug-grey.jpg"'));
+
+        $missingSize->variants()->update(['size' => 'Small']);
+
+        $this->get(route('products.show', $missingSize))->assertDontSee('data-size-key="', false);
     }
 
     public function test_variants_without_a_color_still_show_a_picker_using_their_name(): void
