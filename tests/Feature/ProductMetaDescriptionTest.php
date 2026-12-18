@@ -108,11 +108,13 @@ class ProductMetaDescriptionTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.products.create-manual'))
             ->assertOk()
+            ->assertSee('name="meta_title"', false)
             ->assertSee('name="meta_description"', false);
 
         $this->actingAs($admin)->post(route('admin.products.store-manual'), [
             'title' => 'Hand-Poured Soy Candle',
             'description' => 'A lovely candle.',
+            'meta_title' => 'Lavender Soy Candle',
             'meta_description' => "  Lavender soy candle,\n hand-poured.  ",
             'category_id' => $category->id,
             'price' => 24.99,
@@ -122,6 +124,7 @@ class ProductMetaDescriptionTest extends TestCase
         ])->assertRedirect(route('admin.products'));
 
         $this->assertSame('Lavender soy candle, hand-poured.', Product::where('title', 'Hand-Poured Soy Candle')->firstOrFail()->meta_description);
+        $this->assertSame('Lavender Soy Candle', Product::where('title', 'Hand-Poured Soy Candle')->firstOrFail()->meta_title);
     }
 
     public function test_vendor_create_page_shows_meta_description_field_and_saves_it(): void
@@ -142,11 +145,13 @@ class ProductMetaDescriptionTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.products.create', $candidate))
             ->assertOk()
+            ->assertSee('name="meta_title"', false)
             ->assertSee('name="meta_description"', false);
 
         $this->actingAs($admin)->post(route('admin.products.store'), [
             'candidate_id' => $candidate->id,
             'title' => 'Rubber Case for AirPods',
+            'meta_title' => 'AirPods Rubber Case',
             'meta_description' => 'Soft rubber AirPods case.',
             'category_id' => $category->id,
             'price' => 25.88,
@@ -156,5 +161,45 @@ class ProductMetaDescriptionTest extends TestCase
         ])->assertRedirect(route('admin.products'));
 
         $this->assertSame('Soft rubber AirPods case.', Product::where('title', 'Rubber Case for AirPods')->firstOrFail()->meta_description);
+        $this->assertSame('AirPods Rubber Case', Product::where('title', 'Rubber Case for AirPods')->firstOrFail()->meta_title);
+    }
+
+    public function test_admin_can_set_meta_title_without_changing_the_shop_title(): void
+    {
+        config(['store.name' => 'Shobley']);
+        $product = $this->product();
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->put(route('admin.products.update', $product), $this->updatePayload($product, ['meta_title' => '  20A GFCI   Outlet  ']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('20A GFCI Outlet', $product->refresh()->meta_title);
+        $this->assertSame('GFCI Outlet', $product->title);
+
+        $this->actingAs($admin)->get(route('admin.products.edit', $product))
+            ->assertOk()
+            ->assertSee('value="20A GFCI Outlet"', false);
+
+        $this->get(route('products.show', $product))
+            ->assertOk()
+            ->assertSee('<title>20A GFCI Outlet — Shobley</title>', false)
+            ->assertSee('<meta property="og:title" content="20A GFCI Outlet — Shobley">', false);
+    }
+
+    public function test_blank_meta_title_falls_back_to_shop_title(): void
+    {
+        config(['store.name' => 'Shobley']);
+        $product = $this->product();
+        $product->update(['meta_title' => 'Old meta title']);
+
+        $this->actingAs($this->admin())
+            ->put(route('admin.products.update', $product), $this->updatePayload($product, ['meta_title' => '']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull($product->refresh()->meta_title);
+
+        $this->get(route('products.show', $product))
+            ->assertSee('<title>GFCI Outlet — Shobley</title>', false);
     }
 }

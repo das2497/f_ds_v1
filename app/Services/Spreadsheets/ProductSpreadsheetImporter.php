@@ -300,7 +300,7 @@ class ProductSpreadsheetImporter
                 'source_vendor' => $source['vendor'],
                 'source_url' => $source['url'],
                 'title' => $title,
-                'slug' => $this->uniqueSlug(Str::slug(Str::limit($title, 150, '')), fn ($slug) => Product::where('slug', $slug)->exists()),
+                'slug' => $this->uniqueSlug(Str::slug(Str::limit($title, 150, '')), fn ($slug) => Product::isSlugTaken($slug)),
                 'description' => DescriptionSanitizer::sanitize(($row['description'] ?? '') !== '' ? nl2br(e($row['description'])) : null),
                 'price' => $this->amount($row['price'] ?? '') ?? $this->priceFromVariants($variantRows),
                 'compare_at_price' => $this->amount($row['compare at price'] ?? ''),

@@ -9,11 +9,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
 #[Fillable([
     'category_id', 'subcategory_id', 'vendor_product_candidate_id', 'source_vendor', 'source_url',
-    'title', 'slug', 'description', 'meta_description', 'price', 'compare_at_price', 'images', 'video_path', 'is_active',
+    'title', 'slug', 'description', 'meta_title', 'meta_description', 'price', 'compare_at_price', 'images', 'video_path', 'is_active',
     'is_customizable', 'auto_deactivated_reason', 'auto_deactivated_at', 'stock_checked_at', 'stock_attempted_at',
     'stock_check_error', 'source_missing_since',
 ])]
@@ -46,11 +48,63 @@ class Product extends Model
                 $product->auto_deactivated_at = null;
             }
         });
+
+        static::updated(function (Product $product) {
+            if ($product->wasChanged('slug')) {
+                // Going back to an earlier slug makes it live again.
+                $product->slugRedirects()->where('slug', $product->slug)->delete();
+                $product->slugRedirects()->create(['slug' => $product->getOriginal('slug')]);
+            }
+        });
     }
 
     public function getRouteKeyName(): string
     {
         return 'slug';
+    }
+
+    /**
+     * Falls back to a slug the product used to have, so old links and
+     * already-open forms keep working after a rename. Public pages then
+     * redirect to the current URL — see redirectFromOldSlug().
+     *
+     * @param  mixed  $value
+     * @param  string|null  $field
+     */
+    public function resolveRouteBinding($value, $field = null): ?Model
+    {
+        return parent::resolveRouteBinding($value, $field)
+            ?? (in_array($field, [null, 'slug'], true) ? ProductSlugRedirect::where('slug', $value)->first()?->product : null);
+    }
+
+    /**
+     * A permanent redirect when the request came in on an old slug, keeping
+     * the query string so campaign tags survive.
+     */
+    public function redirectFromOldSlug(Request $request, string $routeName): ?RedirectResponse
+    {
+        if ($request->route()->originalParameter('product') === $this->slug) {
+            return null;
+        }
+
+        return redirect()->route($routeName, ['product' => $this] + $request->query(), 301);
+    }
+
+    /**
+     * Whether a slug is in use, or still redirects to another product.
+     */
+    public static function isSlugTaken(string $slug, ?Product $except = null): bool
+    {
+        return static::where('slug', $slug)->when($except, fn (Builder $query) => $query->whereKeyNot($except->id))->exists()
+            || ProductSlugRedirect::where('slug', $slug)->when($except, fn (Builder $query) => $query->where('product_id', '!=', $except->id))->exists();
+    }
+
+    /**
+     * @return HasMany<ProductSlugRedirect, $this>
+     */
+    public function slugRedirects(): HasMany
+    {
+        return $this->hasMany(ProductSlugRedirect::class);
     }
 
     /**

@@ -125,7 +125,7 @@ class AliExpressImportController extends Controller
         $slug = $base;
         $i = 1;
 
-        while (Product::where('slug', $slug)->exists()) {
+        while (Product::isSlugTaken($slug)) {
             $slug = "{$base}-".++$i;
         }
 

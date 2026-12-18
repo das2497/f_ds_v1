@@ -146,6 +146,8 @@
                             <label class="form-label small">Shop Description</label>
                             <x-rich-text-editor name="description" :rows="4">{{ old('description', $product->description) }}</x-rich-text-editor>
                         </div>
+                        @include('admin.products._slug-field')
+                        @include('admin.products._meta-title-field', ['value' => $product->meta_title, 'fallback' => $product->title])
                         @include('admin.products._meta-description-field', ['value' => $product->meta_description, 'fallback' => \App\Services\Seo\StructuredData::excerpt($product->description, 150)])
                         <div class="col-md-6">
                             <label class="form-label small">Shop Category</label>

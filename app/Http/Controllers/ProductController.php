@@ -90,6 +90,10 @@ class ProductController extends Controller
             return redirect()->route('custom-prints.show', $product);
         }
 
+        if ($redirect = $product->redirectFromOldSlug($request, 'products.show')) {
+            return $redirect;
+        }
+
         $product->load([
             'variants' => fn ($q) => $q->where('is_active', true),
             'category',

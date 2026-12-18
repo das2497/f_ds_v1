@@ -47,6 +47,10 @@ class CustomPrintController extends Controller
             return redirect()->route('custom-prints.index');
         }
 
+        if ($redirect = $product->redirectFromOldSlug($request, 'custom-prints.show')) {
+            return $redirect;
+        }
+
         $product->load(['variants' => fn ($q) => $q->where('is_active', true)]);
 
         return view('store.custom-print-detail', [

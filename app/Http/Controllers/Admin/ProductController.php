@@ -16,6 +16,7 @@ use App\Services\Images\ImageOptimizer;
 use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\PrintfulService;
 use App\Services\Vendor\ProductStockMonitor;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -293,9 +294,13 @@ class ProductController extends Controller
 
     public function storeManual(Request $request): RedirectResponse
     {
+        $this->normalizeSlugInput($request);
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'slug' => $this->slugRules(),
             'description' => ['nullable', 'string'],
+            'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string', 'max:320'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
@@ -336,9 +341,10 @@ class ProductController extends Controller
                 'source_vendor' => 'manual',
                 'source_url' => $validated['source_url'] ?? null,
                 'title' => $validated['title'],
-                'slug' => $this->uniqueSlug($validated['title']),
+                'slug' => $validated['slug'] ?? $this->uniqueSlug($validated['title']),
                 'description' => DescriptionSanitizer::sanitize($validated['description'] ?? null),
-                'meta_description' => $this->normalizeMetaDescription($validated['meta_description'] ?? null),
+                'meta_title' => $this->normalizeMetaText($validated['meta_title'] ?? null),
+                'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -369,10 +375,14 @@ class ProductController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $this->normalizeSlugInput($request);
+
         $validated = $request->validate([
             'candidate_id' => ['required', 'exists:vendor_product_candidates,id'],
             'title' => ['required', 'string', 'max:255'],
+            'slug' => $this->slugRules(),
             'description' => ['nullable', 'string'],
+            'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string', 'max:320'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
@@ -425,9 +435,10 @@ class ProductController extends Controller
                 'vendor_product_candidate_id' => $candidate->id,
                 'source_vendor' => $candidate->vendor,
                 'title' => $validated['title'],
-                'slug' => $this->uniqueSlug($validated['title']),
+                'slug' => $validated['slug'] ?? $this->uniqueSlug($validated['title']),
                 'description' => DescriptionSanitizer::sanitize($validated['description'] ?? null),
-                'meta_description' => $this->normalizeMetaDescription($validated['meta_description'] ?? null),
+                'meta_title' => $this->normalizeMetaText($validated['meta_title'] ?? null),
+                'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -829,9 +840,13 @@ class ProductController extends Controller
 
     public function update(Request $request, Product $product): RedirectResponse
     {
+        $this->normalizeSlugInput($request, $product);
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'slug' => $this->slugRules($request, $product),
             'description' => ['nullable', 'string'],
+            'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string', 'max:320'],
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
@@ -882,6 +897,7 @@ class ProductController extends Controller
         }
 
         $oldPrice = (float) $product->price;
+        $oldSlug = $product->slug;
         $wasActive = $product->is_active;
         $autoDeactivation = $product->only(['auto_deactivated_reason', 'auto_deactivated_at']);
 
@@ -899,8 +915,10 @@ class ProductController extends Controller
         DB::transaction(function () use ($request, $validated, $product, $videoPath) {
             $product->update([
                 'title' => $validated['title'],
+                'slug' => $validated['slug'] ?? $product->slug,
                 'description' => DescriptionSanitizer::sanitize($validated['description'] ?? null),
-                'meta_description' => $this->normalizeMetaDescription($validated['meta_description'] ?? null),
+                'meta_title' => $this->normalizeMetaText($validated['meta_title'] ?? null),
+                'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
                 'category_id' => $validated['category_id'],
                 'subcategory_id' => $validated['subcategory_id'] ?? null,
                 'price' => $validated['price'],
@@ -972,17 +990,24 @@ class ProductController extends Controller
             );
         }
 
+        if ($oldSlug !== $product->slug) {
+            AuditLog::record('Product URL Changed', "Product \"{$product->title}\" (#{$product->id}): {$oldSlug} → {$product->slug}");
+        }
+
+        // Not back(): the previous URL may hold the old slug.
+        $editPage = redirect()->route('admin.products.edit', $product);
+
         if ($warning = $this->deactivateIfUnsellable($product->refresh())) {
-            return back()->with('status', 'Product updated.')->withErrors(['is_active' => $warning]);
+            return $editPage->with('status', 'Product updated.')->withErrors(['is_active' => $warning]);
         }
 
         if (! $wasActive && $product->is_active && ($blocker = $this->stockMonitor->activationBlocker($product))) {
             $product->update(['is_active' => false] + $autoDeactivation);
 
-            return back()->with('status', 'Product updated.')->withErrors(['is_active' => $blocker]);
+            return $editPage->with('status', 'Product updated.')->withErrors(['is_active' => $blocker]);
         }
 
-        return back()->with('status', 'Product updated.');
+        return $editPage->with('status', 'Product updated.');
     }
 
     /**
@@ -1080,11 +1105,45 @@ class ProductController extends Controller
 
     /**
      * Collapses stray whitespace and line breaks; a blank value is stored as
-     * null so the product page falls back to its shop description.
+     * null so the product page falls back to its shop title or description.
      */
-    private function normalizeMetaDescription(?string $metaDescription): ?string
+    private function normalizeMetaText(?string $metaText): ?string
     {
-        return filled($metaDescription) ? Str::squish($metaDescription) : null;
+        return filled($metaText) ? Str::squish($metaText) : null;
+    }
+
+    /**
+     * Turns whatever was typed into a URL-safe slug. Input with nothing
+     * usable in it is left alone for slugRules() to reject.
+     */
+    private function normalizeSlugInput(Request $request, ?Product $product = null): void
+    {
+        $slug = $request->input('slug');
+
+        if (is_string($slug) && $slug !== $product?->slug && Str::slug($slug) !== '') {
+            $request->merge(['slug' => Str::slug($slug)]);
+        }
+    }
+
+    /**
+     * @return array<int, mixed>
+     */
+    private function slugRules(?Request $request = null, ?Product $product = null): array
+    {
+        if ($product && $request?->input('slug') === $product->slug) {
+            return ['string'];
+        }
+
+        return [
+            'bail', 'nullable', 'string', 'max:255', 'regex:/^[a-z0-9]+(-[a-z0-9]+)*$/',
+            // These would collide with the admin's own /products/... routes.
+            'not_in:create,delete-sheet',
+            function (string $attribute, mixed $value, Closure $fail) use ($product): void {
+                if (Product::isSlugTaken($value, $product)) {
+                    $fail('This URL slug is already used by another product, or still redirects to one.');
+                }
+            },
+        ];
     }
 
     private function uniqueSlug(string $title): string
@@ -1093,7 +1152,7 @@ class ProductController extends Controller
         $slug = $base;
         $i = 1;
 
-        while (Product::where('slug', $slug)->exists()) {
+        while (Product::isSlugTaken($slug)) {
             $slug = "{$base}-".++$i;
         }
 

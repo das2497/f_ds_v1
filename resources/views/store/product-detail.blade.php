@@ -63,7 +63,7 @@
     $crumbs[] = ['name' => $product->title, 'url' => route('products.show', $product)];
 @endphp
 <x-store-layout
-    :title="$product->title"
+    :title="$product->meta_title ?: $product->title"
     :description="$metaDescription"
     :canonical="route('products.show', $product)"
     :image="$images->first()"

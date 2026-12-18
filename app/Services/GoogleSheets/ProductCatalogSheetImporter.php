@@ -523,7 +523,7 @@ class ProductCatalogSheetImporter
                 'source_vendor' => $link['vendor'],
                 'source_url' => $link['url'],
                 'title' => $title,
-                'slug' => $this->uniqueSlug(Str::slug(Str::limit($title, 150, '')), fn ($slug) => Product::where('slug', $slug)->exists()),
+                'slug' => $this->uniqueSlug(Str::slug(Str::limit($title, 150, '')), fn ($slug) => Product::isSlugTaken($slug)),
                 'description' => DescriptionSanitizer::sanitize($cjDetails['description'] ?? null),
                 'price' => $link['vendor'] === 'cj'
                     ? $this->cjPrice($cjDetails, $this->sheetCost($row, $columns))
