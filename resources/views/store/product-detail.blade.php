@@ -95,12 +95,14 @@
     </ol>
   </nav>
 
-  <div class="row gy-5 gx-lg-5">
-    <div class="col-lg-6">
+  {{-- Floated from lg up so the reviews sit under the gallery, beside the
+       details, while phones still show them after the buy options. --}}
+  <div class="row gy-5 gx-lg-5 d-lg-block clearfix">
+    <div class="col-lg-6 float-lg-start">
       @include('store._product-gallery', ['returnWindowDays' => $isReturnable ? $returnWindow : null])
     </div>
 
-    <div class="col-lg-6">
+    <div class="col-lg-6 float-lg-end">
       @if ($reviewsCount)
         <a href="#product-reviews" class="pdp-rating">
           <span class="star-rating-display" aria-hidden="true">
@@ -259,108 +261,108 @@
         </details>
       </div>
     </div>
-  </div>
 
-  <section class="mt-5" aria-labelledby="product-reviews" style="max-width:700px">
-    <h2 id="product-reviews" class="h5 mb-3">Customer Reviews</h2>
+    <section class="col-lg-6 float-lg-start" aria-labelledby="product-reviews">
+      <h2 id="product-reviews" class="h5 mb-3">Customer Reviews</h2>
 
-    @if ($reviewsCount)
-      <div class="row g-4 align-items-center mb-4">
-        <div class="col-12 col-sm-4">
-          <div class="display-5 fw-bold lh-1">{{ number_format($averageRating, 1) }}</div>
-          <div class="star-rating-display fs-5 my-1" aria-hidden="true">
-            @for ($i = 1; $i <= 5; $i++)
-              <i class="bi {{ $averageRating && $i <= round($averageRating) ? 'bi-star-fill' : 'bi-star' }}"></i>
-            @endfor
+      @if ($reviewsCount)
+        <div class="row g-4 align-items-center mb-4">
+          <div class="col-12 col-sm-4">
+            <div class="display-5 fw-bold lh-1">{{ number_format($averageRating, 1) }}</div>
+            <div class="star-rating-display fs-5 my-1" aria-hidden="true">
+              @for ($i = 1; $i <= 5; $i++)
+                <i class="bi {{ $averageRating && $i <= round($averageRating) ? 'bi-star-fill' : 'bi-star' }}"></i>
+              @endfor
+            </div>
+            <div class="fw-semibold">
+              {{ number_format($reviewsCount) }} Review{{ $reviewsCount === 1 ? '' : 's' }}
+            </div>
           </div>
-          <div class="fw-semibold">
-            {{ number_format($reviewsCount) }} Review{{ $reviewsCount === 1 ? '' : 's' }}
-          </div>
-        </div>
-        <div class="col-12 col-sm-8">
-          @foreach ($ratingBreakdown as $row)
-            <div class="d-flex align-items-center gap-2 mb-2">
-              <span class="d-inline-flex align-items-center gap-1 small" style="width:2.25rem">
-                <i class="bi bi-star-fill star-rating-display" aria-hidden="true"></i>{{ $row['star'] }}
-              </span>
-              <div class="rating-bar-track flex-grow-1" role="img" aria-label="{{ $row['count'] }} {{ $row['star'] }}-star review{{ $row['count'] === 1 ? '' : 's' }}">
-                <div class="rating-bar-fill" style="width: {{ $row['percent'] }}%"></div>
+          <div class="col-12 col-sm-8">
+            @foreach ($ratingBreakdown as $row)
+              <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="d-inline-flex align-items-center gap-1 small" style="width:2.25rem">
+                  <i class="bi bi-star-fill star-rating-display" aria-hidden="true"></i>{{ $row['star'] }}
+                </span>
+                <div class="rating-bar-track flex-grow-1" role="img" aria-label="{{ $row['count'] }} {{ $row['star'] }}-star review{{ $row['count'] === 1 ? '' : 's' }}">
+                  <div class="rating-bar-fill" style="width: {{ $row['percent'] }}%"></div>
+                </div>
+                <span class="small text-muted-slate text-end" style="width:2.25rem">{{ number_format($row['count']) }}</span>
               </div>
-              <span class="small text-muted-slate text-end" style="width:2.25rem">{{ number_format($row['count']) }}</span>
-            </div>
-          @endforeach
-        </div>
-      </div>
-    @else
-      <div class="pdp-reviews-empty mb-4">
-        <i class="bi bi-chat-square-text" aria-hidden="true"></i>
-        <p class="fw-semibold mb-1">No reviews yet</p>
-        <p class="small text-muted-slate mb-0">Be the first to share what you think of this product.</p>
-      </div>
-    @endif
-
-    @forelse ($reviews as $review)
-      <div class="border-bottom pb-3 mb-3">
-        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
-          <div>
-            <strong>{{ $review->user->name }}</strong>
-            <span class="badge bg-success-subtle text-success ms-2 small">Verified Purchase</span>
+            @endforeach
           </div>
-          <span class="small text-muted-slate">{{ $review->created_at->format('M j, Y') }}</span>
-        </div>
-        <div class="star-rating-display my-1" aria-label="Rated {{ $review->rating }} out of 5">
-          @for ($i = 1; $i <= 5; $i++)
-            <i class="bi {{ $i <= $review->rating ? 'bi-star-fill' : 'bi-star' }}" aria-hidden="true"></i>
-          @endfor
-        </div>
-        <p class="mb-0 text-muted-slate">{{ $review->body }}</p>
-      </div>
-    @empty
-      {{-- Nothing to show here; the "No reviews yet" message above already covers it. --}}
-    @endforelse
-
-    @auth
-      @if ($hasReviewed)
-        <p class="small text-muted-slate">You've already reviewed this product.</p>
-      @elseif ($canReview)
-        <div class="card-surface p-3 mt-4">
-          <h3 class="h6 mb-3">Write a Review</h3>
-          <form action="{{ route('reviews.store', $product) }}" method="POST">
-            @csrf
-            <div class="mb-3">
-              <label class="small fw-semibold mb-2 d-block">Your Rating</label>
-              <div class="star-rating-input" data-star-input>
-                <input type="hidden" name="rating" value="{{ old('rating') }}">
-                @for ($i = 1; $i <= 5; $i++)
-                  <button type="button" class="star-input-btn" data-star="{{ $i }}" aria-label="Rate {{ $i }} star{{ $i > 1 ? 's' : '' }}">
-                    <i class="bi {{ (int) old('rating') >= $i ? 'bi-star-fill' : 'bi-star' }}" aria-hidden="true"></i>
-                  </button>
-                @endfor
-              </div>
-              @error('rating')
-                <div class="text-danger small mt-1">{{ $message }}</div>
-              @enderror
-            </div>
-            <div class="mb-3">
-              <label for="reviewBody" class="small fw-semibold mb-2 d-block">Your Review</label>
-              <textarea name="body" id="reviewBody" class="form-control @error('body') is-invalid @enderror"
-                        rows="3" maxlength="2000">{{ old('body') }}</textarea>
-              @error('body')
-                <div class="invalid-feedback">{{ $message }}</div>
-              @enderror
-            </div>
-            <button type="submit" class="btn btn-accent">Submit Review</button>
-          </form>
         </div>
       @else
-        <p class="small text-muted-slate">Only customers who have purchased this product can write a review.</p>
+        <div class="pdp-reviews-empty mb-4">
+          <i class="bi bi-chat-square-text" aria-hidden="true"></i>
+          <p class="fw-semibold mb-1">No reviews yet</p>
+          <p class="small text-muted-slate mb-0">Be the first to share what you think of this product.</p>
+        </div>
       @endif
-    @else
-      <p class="small text-muted-slate">
-        <a href="{{ route('login') }}" class="text-accent">Sign in</a> to write a review.
-      </p>
-    @endauth
-  </section>
+
+      @forelse ($reviews as $review)
+        <div class="border-bottom pb-3 mb-3">
+          <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <div>
+              <strong>{{ $review->user->name }}</strong>
+              <span class="badge bg-success-subtle text-success ms-2 small">Verified Purchase</span>
+            </div>
+            <span class="small text-muted-slate">{{ $review->created_at->format('M j, Y') }}</span>
+          </div>
+          <div class="star-rating-display my-1" aria-label="Rated {{ $review->rating }} out of 5">
+            @for ($i = 1; $i <= 5; $i++)
+              <i class="bi {{ $i <= $review->rating ? 'bi-star-fill' : 'bi-star' }}" aria-hidden="true"></i>
+            @endfor
+          </div>
+          <p class="mb-0 text-muted-slate">{{ $review->body }}</p>
+        </div>
+      @empty
+        {{-- Nothing to show here; the "No reviews yet" message above already covers it. --}}
+      @endforelse
+
+      @auth
+        @if ($hasReviewed)
+          <p class="small text-muted-slate">You've already reviewed this product.</p>
+        @elseif ($canReview)
+          <div class="card-surface p-3 mt-4">
+            <h3 class="h6 mb-3">Write a Review</h3>
+            <form action="{{ route('reviews.store', $product) }}" method="POST">
+              @csrf
+              <div class="mb-3">
+                <label class="small fw-semibold mb-2 d-block">Your Rating</label>
+                <div class="star-rating-input" data-star-input>
+                  <input type="hidden" name="rating" value="{{ old('rating') }}">
+                  @for ($i = 1; $i <= 5; $i++)
+                    <button type="button" class="star-input-btn" data-star="{{ $i }}" aria-label="Rate {{ $i }} star{{ $i > 1 ? 's' : '' }}">
+                      <i class="bi {{ (int) old('rating') >= $i ? 'bi-star-fill' : 'bi-star' }}" aria-hidden="true"></i>
+                    </button>
+                  @endfor
+                </div>
+                @error('rating')
+                  <div class="text-danger small mt-1">{{ $message }}</div>
+                @enderror
+              </div>
+              <div class="mb-3">
+                <label for="reviewBody" class="small fw-semibold mb-2 d-block">Your Review</label>
+                <textarea name="body" id="reviewBody" class="form-control @error('body') is-invalid @enderror"
+                          rows="3" maxlength="2000">{{ old('body') }}</textarea>
+                @error('body')
+                  <div class="invalid-feedback">{{ $message }}</div>
+                @enderror
+              </div>
+              <button type="submit" class="btn btn-accent">Submit Review</button>
+            </form>
+          </div>
+        @else
+          <p class="small text-muted-slate">Only customers who have purchased this product can write a review.</p>
+        @endif
+      @else
+        <p class="small text-muted-slate">
+          <a href="{{ route('login') }}" class="text-accent">Sign in</a> to write a review.
+        </p>
+      @endauth
+    </section>
+  </div>
 
   @if ($related->isNotEmpty())
     <section class="mt-5" aria-labelledby="related-products">
