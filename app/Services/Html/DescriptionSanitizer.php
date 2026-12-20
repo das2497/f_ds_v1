@@ -28,6 +28,9 @@ class DescriptionSanitizer
         'rte-table-plain', 'rte-table-striped',
     ];
 
+    /** Ready-made looks and animations from theme.css, usable on any rich tag. */
+    private const EFFECT_CLASSES = ['rte-fade-up', 'rte-zoom-in', 'rte-bounce', 'rte-wiggle', 'rte-card', 'rte-banner'];
+
     private const COLOR_PATTERN = '/^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]+)$/i';
 
     /** @var array<string, string> style property => pattern its value must match */
@@ -195,8 +198,10 @@ class DescriptionSanitizer
     {
         $renamed = $element->ownerDocument->createElement($tag);
 
-        if ($element->hasAttribute('style')) {
-            $renamed->setAttribute('style', $element->getAttribute('style'));
+        foreach (['style', 'class'] as $name) {
+            if ($element->hasAttribute($name)) {
+                $renamed->setAttribute($name, $element->getAttribute($name));
+            }
         }
 
         while ($element->firstChild) {
@@ -215,8 +220,9 @@ class DescriptionSanitizer
     {
         $attributes = [];
 
-        $classes = array_intersect(preg_split('/\s+/', $element->getAttribute('class')) ?: [], self::RICH_CLASSES);
-        if ($classes !== [] && in_array($tag, ['img', 'table'], true)) {
+        $allowedClasses = in_array($tag, ['img', 'table'], true) ? [...self::RICH_CLASSES, ...self::EFFECT_CLASSES] : self::EFFECT_CLASSES;
+        $classes = array_intersect(preg_split('/\s+/', $element->getAttribute('class')) ?: [], $allowedClasses);
+        if ($classes !== []) {
             $attributes['class'] = implode(' ', $classes);
         }
 

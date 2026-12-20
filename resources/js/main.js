@@ -536,6 +536,24 @@ document.addEventListener("DOMContentLoaded", function () {
     }).observe(pdpActions);
   }
 
+  // Description effects that play once as they scroll into view. Without
+  // this script the elements are simply visible from the start.
+  if ("IntersectionObserver" in window) {
+    var revealObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("is-visible");
+        revealObserver.unobserve(entry.target);
+      });
+    }, { rootMargin: "0px 0px -8% 0px" });
+    document.querySelectorAll(".vendor-description").forEach(function (description) {
+      description.classList.add("is-animated");
+      description.querySelectorAll(".rte-fade-up, .rte-zoom-in").forEach(function (el) {
+        revealObserver.observe(el);
+      });
+    });
+  }
+
   // Product card color swatches — previews that variant's own photo on the
   // card itself, so shoppers can browse colors without leaving the grid.
   // Scoped to the swatch's own card so this works with many cards on one page.

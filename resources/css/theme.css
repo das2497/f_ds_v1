@@ -1375,6 +1375,31 @@ body {
   .rich-content table { display: block; overflow-x: auto; overflow-wrap: normal; }
 }
 
+/* Effects an admin can put on description elements as classes; the list is
+   also in DescriptionSanitizer and rich-text-editor.js. They only move on the
+   shop pages (.vendor-description), not in the editor, and the scroll-in ones
+   start hidden only once main.js has added .is-animated. */
+.rich-content .rte-card { padding: 1rem 1.25rem; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-bg); }
+.rich-content .rte-banner { padding: 1.25rem; border-radius: 12px; background: linear-gradient(135deg, #14532D, #166534 55%, #3F6212); color: #FFFFFF; text-align: center; }
+.vendor-description .rte-bounce, .vendor-description .rte-wiggle { animation: rte-bounce 1.8s ease-in-out infinite; }
+.vendor-description .rte-wiggle { animation-name: rte-wiggle; }
+.vendor-description span.rte-bounce, .vendor-description span.rte-wiggle { display: inline-block; }
+.is-animated .rte-fade-up, .is-animated .rte-zoom-in { opacity: 0; transition: opacity 0.6s ease, transform 0.6s ease; }
+.is-animated .rte-fade-up { transform: translateY(24px); }
+.is-animated .rte-zoom-in { transform: scale(0.85); }
+.is-animated .rte-fade-up.is-visible, .is-animated .rte-zoom-in.is-visible { opacity: 1; transform: none; }
+@keyframes rte-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+@keyframes rte-wiggle {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@media print {
+  .is-animated .rte-fade-up, .is-animated .rte-zoom-in { opacity: 1; transform: none; }
+}
+
 .swatch-option {
   display: inline-flex;
   align-items: center;

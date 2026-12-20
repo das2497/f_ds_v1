@@ -34,7 +34,7 @@
     "src": "node_modules/bootstrap-icons/font/fonts/bootstrap-icons.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-D9pqnOya.css",
+    "file": "assets/app-D89WXh9h.css",
     "name": "app",
     "names": [
       "app.css"
@@ -74,7 +74,7 @@
     "isEntry": true
   },
   "resources/js/app.js": {
-    "file": "assets/app-mJWt9SJ2.js",
+    "file": "assets/app-DDA1Cf1g.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -131,7 +131,7 @@
     ]
   },
   "resources/js/rich-text-editor.js": {
-    "file": "assets/rich-text-editor-CcN7HdmB.js",
+    "file": "assets/rich-text-editor-BaPmfRuy.js",
     "name": "rich-text-editor",
     "src": "resources/js/rich-text-editor.js",
     "isEntry": true

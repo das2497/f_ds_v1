@@ -11,6 +11,7 @@ const KEPT_ATTRIBUTES = {
     td: ['colspan', 'rowspan'],
     th: ['colspan', 'rowspan'],
 };
+const EFFECT_CLASSES = ['rte-fade-up', 'rte-zoom-in', 'rte-bounce', 'rte-wiggle', 'rte-card', 'rte-banner'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const SAFE_LINK = /^(https?:\/\/|mailto:|tel:|\/|#)/i;
@@ -46,6 +47,7 @@ function cleanHtml(html, keepStyles) {
         const weight = el.style.fontWeight;
         const isBold = weight === 'bold' || parseInt(weight, 10) >= 600;
         const isItalic = el.style.fontStyle === 'italic';
+        const effects = keepStyles ? EFFECT_CLASSES.filter((name) => el.classList.contains(name)) : [];
 
         Array.from(el.attributes).forEach((attribute) => {
             const isKept = (KEPT_ATTRIBUTES[tag] || []).includes(attribute.name) || (keepStyles && attribute.name === 'style');
@@ -53,6 +55,9 @@ function cleanHtml(html, keepStyles) {
                 el.removeAttribute(attribute.name);
             }
         });
+        if (effects.length) {
+            el.classList.add(...effects);
+        }
 
         // Google Docs wraps everything in a <b> that isn't bold, and marks
         // real bold/italic with styled spans.
@@ -74,6 +79,9 @@ function cleanHtml(html, keepStyles) {
     doc.body.querySelectorAll('h1,h2,h6').forEach((el) => {
         const heading = doc.createElement(el.tagName === 'H6' ? 'h5' : 'h3');
         heading.style.cssText = el.style.cssText;
+        if (el.className) {
+            heading.className = el.className;
+        }
         heading.append(...el.childNodes);
         el.replaceWith(heading);
     });

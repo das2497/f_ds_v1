@@ -63,6 +63,15 @@ class DescriptionSanitizerTest extends TestCase
         $this->assertSame($html, DescriptionSanitizer::sanitizeRich($html));
     }
 
+    public function test_rich_mode_keeps_only_the_shops_own_effect_classes(): void
+    {
+        $this->assertSame(
+            '<h3 class="rte-banner rte-fade-up">Title</h3><p class="rte-card">One <span class="rte-bounce">x</span></p>',
+            DescriptionSanitizer::sanitizeRich('<h2 class="rte-banner rte-fade-up">Title</h2><div class="modal rte-card rte-w-50">One <span class="rte-bounce fixed-top">x</span></div>'),
+        );
+        $this->assertSame('<p>x</p>', DescriptionSanitizer::sanitize('<p class="rte-bounce">x</p>'));
+    }
+
     public function test_rich_mode_removes_unsafe_markup(): void
     {
         $this->assertSame('<p><a>x</a></p>', DescriptionSanitizer::sanitizeRich('<p onclick="a()"><a href="java&#9;script:alert(1)">x</a></p>'));
