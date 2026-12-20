@@ -33,6 +33,9 @@ class AliExpressBackupSourceTest extends TestCase
      */
     private array $listings = [];
 
+    /** @var array<int, string> AliExpress item IDs that answer "All SKU Unsaleable" */
+    private array $unsaleable = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -71,6 +74,10 @@ class AliExpressBackupSourceTest extends TestCase
      */
     private function productResponse(string $itemId): array
     {
+        if (in_array($itemId, $this->unsaleable, true)) {
+            return ['aliexpress_ds_product_get_response' => ['rsp_code' => 604, 'rsp_msg' => 'All SKU Unsaleable']];
+        }
+
         $sizes = $this->listings[$itemId] ?? null;
 
         if ($sizes === null) {
@@ -251,6 +258,37 @@ class AliExpressBackupSourceTest extends TestCase
         } catch (VendorApiException $e) {
             $this->assertTrue($e->productMissing);
         }
+    }
+
+    public function test_an_unsaleable_product_is_not_available_rather_than_an_aliexpress_outage(): void
+    {
+        ProductStockMonitor::setEnabled(true);
+        $this->unsaleable = [self::PRIMARY, self::BACKUP];
+        $product = $this->withBackup($this->legacyProduct());
+        $monitor = app(ProductStockMonitor::class);
+        $monitor->recordOutage('aliexpress', 'AliExpress rejected the request: All SKU Unsaleable (code 604)');
+
+        $this->assertSame('missing', $monitor->check($product->fresh()));
+        $this->assertNull($monitor->outage('aliexpress'));
+        $this->assertTrue($product->fresh()->is_active);
+
+        $this->travel(23)->hours();
+        $monitor->check($product->fresh());
+
+        $this->assertFalse($product->fresh()->is_active);
+        $this->assertSame('not_available', $product->fresh()->auto_deactivated_reason);
+    }
+
+    public function test_an_unsaleable_primary_keeps_the_product_on_sale_from_its_backup(): void
+    {
+        ProductStockMonitor::setEnabled(true);
+        $this->unsaleable = [self::PRIMARY];
+        $this->listings = [self::BACKUP => ['M' => ['stock' => 9, 'price' => '11.00'], 'L' => ['stock' => 7, 'price' => '12.50']]];
+        $product = $this->withBackup($this->legacyProduct());
+
+        $this->assertSame('in_stock', app(ProductStockMonitor::class)->check($product->fresh()));
+        $this->assertTrue($product->fresh()->is_active);
+        $this->assertSame(self::BACKUP, AliExpressService::productIdForVariant($this->variant('M')));
     }
 
     public function test_an_order_falls_back_to_the_backup_when_the_primary_sold_out_since_the_last_check(): void

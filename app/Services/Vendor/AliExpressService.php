@@ -224,10 +224,15 @@ class AliExpressService
         return $product;
     }
 
+    /**
+     * Includes "All SKU Unsaleable" (code 604): the listing is there, but
+     * nothing on it can be bought. Like a delisted one, that is about the
+     * product and not a sign that AliExpress is down.
+     */
     private static function saysProductMissing(mixed $message): bool
     {
         return is_string($message)
-            && preg_match('/(product|item).*(not found|not exist|does ?n.t exist|offline|off.?shelf|not on sale|removed|deleted)/i', $message) === 1;
+            && preg_match('/(product|item).*(not found|not exist|does ?n.t exist|offline|off.?shelf|not on sale|removed|deleted)|all skus? unsaleable/i', $message) === 1;
     }
 
     /**
