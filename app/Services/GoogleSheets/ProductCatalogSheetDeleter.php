@@ -80,10 +80,10 @@ class ProductCatalogSheetDeleter
             array_push($variantIds, ...ProductVariant::whereIn('product_id', $chunk)->pluck('id')->all());
 
             // No model events here, so ProductDescriptionImageObserver won't run.
-            $descriptions = Product::whereIn('id', $chunk)
-                ->where('description', 'like', '%'.DescriptionImageCleaner::DIRECTORY.'%')
-                ->pluck('description');
-            array_push($imagePaths, ...$this->descriptionImages->pathsIn($descriptions->implode(' ')));
+            $products = Product::whereIn('id', $chunk)
+                ->whereAny(['description', 'page_sections'], 'like', '%'.DescriptionImageCleaner::DIRECTORY.'%')
+                ->get(['description', 'page_sections']);
+            array_push($imagePaths, ...$this->descriptionImages->pathsIn($products->map(fn (Product $product) => $product->description.$product->page_sections)->implode(' ')));
         }
 
         $deleted = DB::transaction(function () use ($productIds) {

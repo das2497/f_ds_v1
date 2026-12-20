@@ -7,7 +7,7 @@ use App\Services\Images\DescriptionImageCleaner;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Removes description images from the server when an edit drops them or their
+ * Removes description and page section images from the server when an edit drops them or their
  * product is deleted. Waits for the DB commit, so a save that gets rolled
  * back never loses its images.
  */
@@ -17,17 +17,25 @@ class ProductDescriptionImageObserver
 
     public function updated(Product $product): void
     {
-        if ($product->wasChanged('description')) {
+        if ($product->wasChanged(['description', 'page_sections'])) {
             $this->clean(array_diff(
-                $this->cleaner->pathsIn($product->getOriginal('description')),
-                $this->cleaner->pathsIn($product->description),
+                $this->originalPaths($product),
+                $this->cleaner->pathsIn($product->description.$product->page_sections),
             ));
         }
     }
 
     public function deleted(Product $product): void
     {
-        $this->clean($this->cleaner->pathsIn($product->getOriginal('description')));
+        $this->clean($this->originalPaths($product));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function originalPaths(Product $product): array
+    {
+        return $this->cleaner->pathsIn($product->getOriginal('description').$product->getOriginal('page_sections'));
     }
 
     /**

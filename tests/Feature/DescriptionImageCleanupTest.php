@@ -103,4 +103,26 @@ class DescriptionImageCleanupTest extends TestCase
         Storage::disk('public')->assertMissing(self::REMOVED);
         Storage::disk('public')->assertExists([self::KEPT, 'products/gallery.webp']);
     }
+
+    public function test_the_daily_prune_keeps_images_in_page_sections(): void
+    {
+        $this->product('one', '<p>Text</p>')->update(['page_sections' => $this->html(self::KEPT)]);
+
+        $this->travel(3)->days();
+        $this->artisan('app:prune-description-images')->assertSuccessful();
+
+        Storage::disk('public')->assertExists(self::KEPT);
+        Storage::disk('public')->assertMissing(self::REMOVED);
+    }
+
+    public function test_an_image_is_deleted_once_neither_the_description_nor_the_page_sections_show_it(): void
+    {
+        $product = $this->product('one', $this->html(self::REMOVED));
+
+        $product->update(['description' => null, 'page_sections' => $this->html(self::REMOVED)]);
+        Storage::disk('public')->assertExists(self::REMOVED);
+
+        $product->update(['page_sections' => null]);
+        Storage::disk('public')->assertMissing(self::REMOVED);
+    }
 }

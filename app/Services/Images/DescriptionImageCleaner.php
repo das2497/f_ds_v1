@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Deletes images uploaded through the description editor once no product
- * description or policy shows them any more. Only ever touches that one folder.
+ * description, page section or policy shows them any more. Only ever touches that one folder.
  */
 class DescriptionImageCleaner
 {
@@ -32,7 +32,7 @@ class DescriptionImageCleaner
      */
     public function deleteUnused(array $paths): int
     {
-        $unused = array_filter($paths, fn (string $path) => ! Product::where('description', 'like', "%{$path}%")->exists()
+        $unused = array_filter($paths, fn (string $path) => ! Product::whereAny(['description', 'page_sections'], 'like', "%{$path}%")->exists()
             && ! Policy::where('content', 'like', "%{$path}%")->exists());
 
         if ($unused !== []) {
