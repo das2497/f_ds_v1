@@ -7,6 +7,7 @@ use App\Mail\OrderTrackingMail;
 use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Models\VendorOrder;
+use App\Services\Alerts\AdminAlerts;
 use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\CJService;
 use App\Services\Vendor\PrintfulService;
@@ -30,6 +31,7 @@ class FulfillmentEngine
         private readonly PrintfulService $printful,
         private readonly CJService $cj,
         private readonly AliExpressService $aliExpress,
+        private readonly AdminAlerts $alerts,
     ) {}
 
     /**
@@ -60,6 +62,7 @@ class FulfillmentEngine
                             'order_id' => $order->id,
                             'message' => $e->getMessage(),
                         ]);
+                        $this->alerts->orderRoutingFailed($order, $e->getMessage());
                     }
                 }
             });
@@ -86,6 +89,14 @@ class FulfillmentEngine
 
             return $this->router->routeOrder($locked);
         });
+
+        if ($vendorOrders !== null) {
+            $manualItems = $order->items->reject(fn ($item) => in_array($item->source_vendor, VendorRouter::ROUTABLE_VENDORS, true));
+
+            if ($manualItems->isNotEmpty()) {
+                $this->alerts->manualFulfillmentNeeded($order, $manualItems);
+            }
+        }
 
         // Null: order is no longer eligible (cancelled, hold not yet up).
         // Empty collection: every item's source_vendor has no automated
@@ -225,6 +236,17 @@ class FulfillmentEngine
             return;
         }
 
+        $this->attemptSubmission($vendorOrder);
+
+        if ($vendorOrder->status === 'submitted') {
+            $this->alerts->vendorPaymentDue($vendorOrder);
+        } else {
+            $this->alerts->vendorOrderFailed($vendorOrder, $vendorOrder->attempts()->latest('id')->value('error_message'));
+        }
+    }
+
+    private function attemptSubmission(VendorOrder $vendorOrder): void
+    {
         $attemptNumber = $vendorOrder->attempts()->count() + 1;
 
         // Defensive: VendorRouter only ever creates 'printful'/'cj' rows, but

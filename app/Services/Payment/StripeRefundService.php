@@ -5,12 +5,16 @@ namespace App\Services\Payment;
 use App\Exceptions\VendorApiException;
 use App\Models\Order;
 use App\Models\Refund;
+use App\Services\Alerts\AdminAlerts;
 use Illuminate\Support\Facades\DB;
 use Stripe\StripeClient;
 
 class StripeRefundService
 {
-    public function __construct(private readonly StripePaymentService $stripe) {}
+    public function __construct(
+        private readonly StripePaymentService $stripe,
+        private readonly AdminAlerts $alerts,
+    ) {}
 
     /**
      * Full or partial refund. Always records a `refunds` row — with status
@@ -30,6 +34,7 @@ class StripeRefundService
 
         if (! $this->stripe->configured() || ! $order->payment) {
             $refund->update(['status' => 'failed']);
+            $this->alerts->refundFailed($refund, $order->payment ? 'Stripe is not configured.' : 'The order has no payment on record.');
 
             return $refund;
         }
@@ -55,6 +60,7 @@ class StripeRefundService
             });
         } catch (\Throwable $e) {
             $refund->update(['status' => 'failed']);
+            $this->alerts->refundFailed($refund, $e->getMessage());
 
             throw new VendorApiException("Stripe refund failed: {$e->getMessage()}");
         }

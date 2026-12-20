@@ -6,6 +6,7 @@ use App\Exceptions\VendorApiException;
 use App\Models\AppSetting;
 use App\Models\AuditLog;
 use App\Models\Product;
+use App\Services\Alerts\AdminAlerts;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -44,6 +45,7 @@ class ProductStockMonitor
         private readonly AliExpressService $aliExpress,
         private readonly CJService $cj,
         private readonly PrintfulService $printful,
+        private readonly AdminAlerts $alerts,
     ) {}
 
     public static function enabled(): bool
@@ -150,6 +152,7 @@ class ProductStockMonitor
         if ($since === null) {
             $since = now();
             AuditLog::record('Product Source Unreachable', self::VENDORS[$vendor].": {$message}");
+            $this->alerts->vendorUnreachable($vendor, $message);
         }
 
         AppSetting::set($this->outageKey($vendor), json_encode(['since' => $since->toIso8601String(), 'message' => Str::limit($message, 500)]));

@@ -99,6 +99,14 @@ return [
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
     ],
 
+    // Setup: create a bot with @BotFather, put its token in .env, send the
+    // bot a message, then run `php artisan app:test-telegram` to find the
+    // chat_id. Blank turns admin alerts off.
+    'telegram' => [
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'chat_id' => env('TELEGRAM_CHAT_ID'),
+    ],
+
     'ga4' => [
         'measurement_id' => env('GA4_MEASUREMENT_ID'),
         'api_secret' => env('GA4_API_SECRET'),

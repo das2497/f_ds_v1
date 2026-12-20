@@ -7,6 +7,7 @@ use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\WebhookEvent;
+use App\Services\Alerts\AdminAlerts;
 use App\Services\Analytics\EventTracker;
 use App\Services\Payment\StripePaymentService;
 use Illuminate\Http\Request;
@@ -23,6 +24,7 @@ class StripeWebhookController extends Controller
     public function __construct(
         private readonly StripePaymentService $stripe,
         private readonly EventTracker $tracker,
+        private readonly AdminAlerts $alerts,
     ) {}
 
     public function handle(Request $request): Response
@@ -94,6 +96,10 @@ class StripeWebhookController extends Controller
             Mail::to($order->email)->queue(new PaymentVerifiedMail($order));
 
             $this->tracker->trackPurchase($order);
+            $this->alerts->orderPaid($order);
+        } elseif ($order?->status === 'cancelled') {
+            // Paid after the order had expired, so nothing will ship.
+            $this->alerts->paymentForCancelledOrder($order);
         }
     }
 
