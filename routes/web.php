@@ -42,6 +42,7 @@ use App\Http\Controllers\Admin\VendorResearchController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\ConsentController;
+use App\Http\Controllers\ContactController;
 use App\Http\Controllers\CustomerDesignController;
 use App\Http\Controllers\CustomPrintController;
 use App\Http\Controllers\HomeController;
@@ -90,6 +91,9 @@ Route::post('/account/orders/{order:order_number}/cancel', [OrderCancelControlle
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handle'])->name('stripe.webhook');
 
 Route::post('/consent', [ConsentController::class, 'store'])->name('consent.store');
+
+Route::get('/contact', [ContactController::class, 'show'])->name('contact');
+Route::post('/contact', [ContactController::class, 'store'])->middleware('throttle:5,1')->name('contact.store');
 
 Route::get('/policies/privacy', PolicyController::class)->defaults('policy', 'privacy')->name('policies.privacy');
 Route::get('/policies/terms', PolicyController::class)->defaults('policy', 'terms')->name('policies.terms');

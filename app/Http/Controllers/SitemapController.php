@@ -56,9 +56,9 @@ class SitemapController extends Controller
                 'priority' => '0.8',
             ]));
 
-        foreach (['policies.privacy', 'policies.terms', 'policies.shipping-refund'] as $policyRoute) {
+        foreach (['contact', 'policies.privacy', 'policies.terms', 'policies.shipping-refund'] as $infoRoute) {
             $urls->push([
-                'loc' => route($policyRoute),
+                'loc' => route($infoRoute),
                 'changefreq' => 'yearly',
                 'priority' => '0.3',
             ]);

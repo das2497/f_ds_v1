@@ -51,7 +51,7 @@
         <a href="{{ route('policies.shipping-refund') }}">Shipping &amp; Refunds</a>
         <a href="{{ route('policies.terms') }}">Terms of Service</a>
         <a href="{{ route('policies.privacy') }}">Privacy Policy</a>
-        <a href="mailto:{{ $supportEmail }}">Contact Us</a>
+        <a href="{{ route('contact') }}">Contact Us</a>
       </nav>
 
       <div class="col-6 col-md-3">
