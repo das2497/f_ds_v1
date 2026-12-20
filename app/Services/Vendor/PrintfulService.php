@@ -579,6 +579,36 @@ class PrintfulService
         ];
     }
 
+    /**
+     * Where the store's webhooks go now, if anywhere.
+     */
+    public function webhookUrl(): ?string
+    {
+        try {
+            return $this->client()->get('/webhooks')->json('result.url');
+        } catch (RequestException $e) {
+            if ($e->response->status() === 404) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Replaces the store's whole webhook configuration.
+     *
+     * @param  list<int>  $productIds  catalog product IDs
+     */
+    public function registerStockWebhook(string $url, array $productIds): void
+    {
+        $this->client()->post('/webhooks', [
+            'url' => $url,
+            'types' => ['stock_updated'],
+            'params' => ['stock_updated' => ['product_ids' => $productIds]],
+        ]);
+    }
+
     private function client()
     {
         if (! $this->configured()) {

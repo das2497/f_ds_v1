@@ -6,13 +6,13 @@ use App\Models\CartItem;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Services\Alerts\StockChanges;
+use App\Services\Vendor\ExtraStockChecks;
 use App\Services\Vendor\ProductStockMonitor;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 
 /**
  * Checks each vendor product's stock at least once a day, in small batches
@@ -38,8 +38,6 @@ class SyncProductStock extends Command
     private const BUSY_REFRESH_MINUTES = 55;
 
     private const BUSY_DAYS = 7;
-
-    private const EXTRA_CHECKS_PER_DAY = 1000;
 
     public function handle(ProductStockMonitor $monitor, StockChanges $changes): int
     {
@@ -120,7 +118,6 @@ class SyncProductStock extends Command
         $results = [];
 
         $overdueIds = $this->overdueIds($vendor);
-        $extraKey = "stock-extra-checks:{$vendor}:".now()->toDateString();
 
         foreach ($overdueIds->merge($this->extraIds($vendor))->unique() as $id) {
             if (! $this->option('all') && microtime(true) - $startedAt > self::MAX_SECONDS_PER_VENDOR) {
@@ -131,12 +128,8 @@ class SyncProductStock extends Command
                 continue;
             }
 
-            if (! $overdueIds->contains($id)) {
-                Cache::add($extraKey, 0, now()->addDays(2));
-
-                if (Cache::increment($extraKey) > self::EXTRA_CHECKS_PER_DAY) {
-                    break;
-                }
+            if (! $overdueIds->contains($id) && ! ExtraStockChecks::take($vendor)) {
+                break;
             }
 
             $result = $monitor->check($product);

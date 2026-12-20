@@ -24,6 +24,8 @@ class CJService
 {
     private const BASE_URL = 'https://developers.cjdropshipping.com/api2.0/v1';
 
+    private const OPEN_ID_SETTING = 'cj.open_id';
+
     public function configured(): bool
     {
         return filled($this->apiKey());
@@ -211,6 +213,11 @@ class CJService
         if ($inventoryByVid === [] && $variants->every(fn ($variant) => ! is_array($variant['inventories'] ?? null))) {
             throw VendorApiException::requestRejected('CJ Dropshipping', 'no stock information was returned');
         }
+
+        // Stock webhooks only name the variant.
+        Cache::putMany($variants->filter(fn ($variant) => filled($variant['vid'] ?? null))
+            ->mapWithKeys(fn ($variant) => ["cj_pid_for_vid:{$variant['vid']}" => $pid])
+            ->all(), now()->addDays(30));
 
         return $variants
             ->mapWithKeys(fn ($variant) => [
@@ -628,6 +635,80 @@ class CJService
     }
 
     /**
+     * Known for variants whose stock was checked in the last 30 days.
+     *
+     * @param  list<string>  $vids
+     * @return list<string>
+     */
+    public function productIdsForVariants(array $vids): array
+    {
+        if ($vids === []) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(Cache::many(array_map(fn (string $vid) => "cj_pid_for_vid:{$vid}", $vids)))));
+    }
+
+    /**
+     * Checks a webhook's "sign" header, an HMAC keyed with the account's
+     * openId.
+     */
+    public function hasSigned(string $body, string $signature): bool
+    {
+        $openId = AppSetting::get(self::OPEN_ID_SETTING);
+
+        return filled($openId) && hash_equals(base64_encode(hash_hmac('sha256', $body, (string) $openId, true)), $signature);
+    }
+
+    /**
+     * CJ only accepts product subscriptions while product messages are on,
+     * and wants the two unused topics named as well.
+     */
+    public function registerStockWebhook(string $url): void
+    {
+        // The openId only comes with a new access token.
+        if (blank(AppSetting::get(self::OPEN_ID_SETTING))) {
+            Cache::forget('cj_access_token');
+            $this->accessToken();
+        }
+
+        if (blank(AppSetting::get(self::OPEN_ID_SETTING))) {
+            throw VendorApiException::requestRejected('CJ Dropshipping', 'no openId was returned, which is needed to verify webhooks');
+        }
+
+        $topic = fn (string $type) => ['type' => $type, 'callbackUrls' => [$url]];
+
+        $this->webhookRequest('/webhook/set', [
+            'product' => $topic('ENABLE'),
+            'stock' => $topic('ENABLE'),
+            'order' => $topic('CANCEL'),
+            'logistics' => $topic('CANCEL'),
+        ]);
+    }
+
+    /**
+     * Lasts 30 days, and starts over when repeated.
+     *
+     * @param  list<string>  $pids  at most 100
+     */
+    public function subscribeToProducts(array $pids): void
+    {
+        $this->webhookRequest('/webhook/product/subscribe', ['productIds' => $pids]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function webhookRequest(string $path, array $data): void
+    {
+        $response = $this->client()->post($path, $data);
+
+        if ($response->json('result') !== true) {
+            throw VendorApiException::requestRejected('CJ Dropshipping', (string) ($response->json('message') ?? 'unknown error'));
+        }
+    }
+
+    /**
      * Live freight quote for the configured logisticName (the same method
      * createOrder() submits with), via CJ's `/logistic/freightCalculate`.
      * That endpoint only accepts CJ's own `vid`, while we store CJ's
@@ -782,6 +863,10 @@ class CJService
                 ->post('/authentication/getAccessToken', [
                     'apiKey' => $this->apiKey(),
                 ]);
+
+            if (filled($response->json('data.openId'))) {
+                AppSetting::set(self::OPEN_ID_SETTING, (string) $response->json('data.openId'));
+            }
 
             return $response->json('data.accessToken');
         });

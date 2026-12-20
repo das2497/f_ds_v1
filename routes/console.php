@@ -22,6 +22,12 @@ Schedule::command('app:sync-product-stock')
     ->everyFiveMinutes()
     ->withoutOverlapping(30);
 
+// CJ forgets a product 30 days after it was subscribed to. Does nothing
+// until the webhooks have been registered by hand.
+Schedule::command('app:register-stock-webhooks --renew')
+    ->dailyAt('04:10')
+    ->withoutOverlapping();
+
 // Checkouts customers never finish paying for sit at pending_payment
 // forever otherwise — this just closes them out after a day's grace period.
 Schedule::command('app:expire-abandoned-orders')
