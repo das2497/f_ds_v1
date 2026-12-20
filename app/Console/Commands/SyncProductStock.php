@@ -73,7 +73,8 @@ class SyncProductStock extends Command
     }
 
     /**
-     * Products not checked for a day, whether on sale or not.
+     * Products not checked for a day or whose last check failed, whether on
+     * sale or not.
      *
      * @return Collection<int, int>
      */
@@ -81,7 +82,8 @@ class SyncProductStock extends Command
     {
         return Product::where('source_vendor', $vendor)
             ->has('variants')
-            ->where(fn (Builder $query) => $query->whereNull('stock_checked_at')->orWhere('stock_checked_at', '<', now()->subHours(self::REFRESH_AFTER_HOURS)))
+            ->where(fn (Builder $query) => $query->whereNull('stock_checked_at')->orWhere('stock_checked_at', '<', now()->subHours(self::REFRESH_AFTER_HOURS))
+                ->orWhere(fn (Builder $failed) => $failed->whereNotNull('stock_check_error')->whereColumn('stock_attempted_at', '>', 'stock_checked_at')))
             ->where(fn (Builder $query) => $query->whereNull('stock_attempted_at')->orWhere('stock_attempted_at', '<', now()->subHour()))
             ->orderBy('stock_attempted_at')
             ->orderBy('id')

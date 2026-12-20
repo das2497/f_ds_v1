@@ -34,6 +34,7 @@ class ProductStockController extends Controller
             'out_of_stock' => "{$name} is out of stock at {$source}.",
             'missing' => "{$source} no longer offers {$name}.".($product->is_active ? ' It will be deactivated if tomorrow\'s check says the same.' : ''),
             'error' => "{$source} couldn't check {$name}: {$product->stock_check_error}",
+            'internal' => "{$name} couldn't be checked. {$product->stock_check_error}",
             'outage' => "{$source} can't be reached right now: ".($monitor->outage($product->source_vendor)['message'] ?? 'unknown error'),
             default => "{$name}: {$product->stock_check_error}",
         };

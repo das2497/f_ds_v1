@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Product;
 use App\Services\Alerts\AdminAlerts;
 use App\Services\Alerts\StockChanges;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -22,6 +23,9 @@ use Illuminate\Support\Str;
  * another product, the problem is this product and it comes off sale at
  * once. If it doesn't, the whole source is down, and its products stay on
  * sale for OUTAGE_GRACE_HOURS in case it recovers.
+ *
+ * An error of this site itself, such as a database change that was not
+ * migrated, says nothing about the product and never takes it off sale.
  */
 class ProductStockMonitor
 {
@@ -74,7 +78,7 @@ class ProductStockMonitor
      * Checks one product against its source and applies the result. What
      * changed is added to StockChanges, for the caller to send.
      *
-     * @return string in_stock, out_of_stock, missing, error, outage or unlinked
+     * @return string in_stock, out_of_stock, missing, error, outage, internal or unlinked
      */
     public function check(Product $product): string
     {
@@ -96,8 +100,12 @@ class ProductStockMonitor
         }
 
         try {
-            retry(self::ATTEMPTS, fn () => $this->refreshStock($product), 1000, fn (\Throwable $e) => ! $this->isProductMissing($e) && ! $this->isSourceWide($e));
+            retry(self::ATTEMPTS, fn () => $this->refreshStock($product), 1000, fn (\Throwable $e) => ! $this->isProductMissing($e) && ! $this->isSourceWide($e) && ! $this->isOwnFault($e));
         } catch (\Throwable $e) {
+            if ($this->isOwnFault($e)) {
+                return $this->handleOwnFault($product, $e);
+            }
+
             return $this->isProductMissing($e) ? $this->handleMissing($product, $e) : $this->handleFailure($product, $e);
         }
 
@@ -273,6 +281,19 @@ class ProductStockMonitor
         return 'missing';
     }
 
+    private function handleOwnFault(Product $product, \Throwable $e): string
+    {
+        report($e);
+
+        // A QueryException's own message also holds the query and its values.
+        $message = Str::limit(($e instanceof QueryException ? $e->getPrevious() : null)?->getMessage() ?? $e->getMessage(), 300);
+
+        $this->saveCheck($product, ['stock_check_error' => "This site had an error of its own: {$message}"]);
+        $this->alerts->stockChecksBroken($message);
+
+        return 'internal';
+    }
+
     private function handleFailure(Product $product, \Throwable $e): string
     {
         $message = Str::limit($e->getMessage(), 500);
@@ -330,6 +351,11 @@ class ProductStockMonitor
         return $e instanceof VendorApiException && $e->productMissing;
     }
 
+    private function isOwnFault(\Throwable $e): bool
+    {
+        return $e instanceof \PDOException || $e instanceof \Error || $e instanceof \ErrorException;
+    }
+
     private function isSourceWide(\Throwable $e): bool
     {
         return ($e instanceof VendorApiException && $e->sourceWide)
@@ -338,13 +364,14 @@ class ProductStockMonitor
 
     /**
      * Saved without touching updated_at, which the sitemap reports to
-     * search engines as the last time the page changed.
+     * search engines as the last time the page changed. An attempt later
+     * than the last completed check means it failed.
      *
      * @param  array<string, mixed>  $values
      */
     private function saveCheck(Product $product, array $values): void
     {
-        Product::withoutTimestamps(fn () => $product->update(['stock_attempted_at' => now()] + $values));
+        Product::withoutTimestamps(fn () => $product->update(['stock_attempted_at' => $values['stock_checked_at'] ?? now()] + $values));
     }
 
     /**

@@ -142,6 +142,15 @@ class AdminAlerts
         ], onceKey: "vendor-unreachable:{$vendor}", onceHours: self::REPEAT_OUTAGE_AFTER_HOURS);
     }
 
+    public function stockChecksBroken(string $error): void
+    {
+        $this->send(fn () => [
+            '🔴 <b>Stock checks are failing on this site</b>',
+            $this->reason($error),
+            'No product was taken off sale for this. If the site was just updated, run: php artisan migrate',
+        ], onceKey: 'stock-checks-broken', onceHours: self::REPEAT_OUTAGE_AFTER_HOURS);
+    }
+
     public function orderCancelledByCustomer(Order $order): void
     {
         $this->send(fn () => [

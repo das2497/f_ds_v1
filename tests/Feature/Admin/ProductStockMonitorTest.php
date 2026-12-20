@@ -2,16 +2,20 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Jobs\SendTelegramAlert;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\VendorProductCandidate;
+use App\Services\Vendor\PrintfulService;
 use App\Services\Vendor\ProductStockMonitor;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
@@ -159,6 +163,53 @@ class ProductStockMonitorTest extends TestCase
         $this->actingAs(User::factory()->create()->assignRole('admin'));
         $this->get(route('admin.products', ['stock' => 'api_error']))->assertOk()->assertSee('pl-row--error', false)->assertSee('Auto: API error');
         $this->get(route('admin.products.edit', $healthy))->assertOk()->assertSee('Stock last checked');
+    }
+
+    public function test_an_error_of_the_site_itself_keeps_products_on_sale_and_alerts_once(): void
+    {
+        config(['services.telegram.bot_token' => 'token', 'services.telegram.chat_id' => '42']);
+        Queue::fake();
+        $first = $this->product('1');
+        $second = $this->product('2');
+        $this->partialMock(PrintfulService::class, function ($mock) {
+            $mock->shouldReceive('configured')->andReturn(true);
+            $mock->shouldReceive('stockByVendorSku')->twice()->andThrow(
+                new QueryException('mysql', 'update `x` set `y` = ?', ['private value'], new \PDOException("Unknown column 'design_uncertain_since'")),
+            );
+        });
+
+        $this->assertSame('internal', $this->check($first));
+        $this->assertSame('internal', $this->check($second));
+
+        $this->assertTrue($first->fresh()->is_active);
+        $this->assertNull($first->fresh()->auto_deactivated_reason);
+        $this->assertStringContainsString('design_uncertain_since', $first->fresh()->stock_check_error);
+        $this->assertNull(app(ProductStockMonitor::class)->outage('printful'));
+        Queue::assertPushed(SendTelegramAlert::class, 1);
+        Queue::assertPushed(fn (SendTelegramAlert $job) => str_contains($job->html, 'Unknown column') && ! str_contains($job->html, 'private value'));
+    }
+
+    public function test_a_failed_check_is_repeated_after_an_hour_even_when_the_last_good_one_is_recent(): void
+    {
+        $healthy = $this->product('1');
+        $product = $this->product('2');
+        $this->printfulStock('1', true, true);
+        $this->printfulStock('2', true, true);
+        $this->check($healthy);
+        $this->check($product);
+
+        $this->travel(10)->minutes();
+        $this->printful['2'] = [[], 500];
+        $this->assertSame('error', $this->check($product));
+        $this->printfulStock('2', true, true);
+
+        $this->travel(30)->minutes();
+        $this->artisan('app:sync-product-stock');
+        $this->assertFalse($product->fresh()->isReadyToReactivate());
+
+        $this->travel(31)->minutes();
+        $this->artisan('app:sync-product-stock');
+        $this->assertTrue($product->fresh()->isReadyToReactivate());
     }
 
     public function test_a_source_outage_deactivates_its_products_only_after_24_hours(): void
