@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Product;
+use App\Services\Alerts\StockChanges;
 use App\Services\Vendor\ProductStockMonitor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,7 @@ class ProductStockController extends Controller
     /**
      * Checks one product at its source right away.
      */
-    public function check(Product $product, ProductStockMonitor $monitor): RedirectResponse
+    public function check(Product $product, ProductStockMonitor $monitor, StockChanges $changes): RedirectResponse
     {
         $source = ProductStockMonitor::VENDORS[$product->source_vendor] ?? null;
 
@@ -24,6 +25,7 @@ class ProductStockController extends Controller
 
         $wasActive = $product->is_active;
         $result = $monitor->check($product);
+        $changes->send();
         $deactivated = $wasActive && ! $product->is_active;
         $name = "\"{$product->title}\"";
 
@@ -43,6 +45,19 @@ class ProductStockController extends Controller
         return $result === 'in_stock'
             ? back()->with('status', $message)
             : back()->withErrors(['stock_check' => $message]);
+    }
+
+    public function updateLowStockThreshold(Request $request): RedirectResponse
+    {
+        $validated = $request->validate(['threshold' => ['required', 'integer', 'min:0', 'max:1000']]);
+        $threshold = (int) $validated['threshold'];
+
+        StockChanges::setLowStockThreshold($threshold);
+        AuditLog::record('Low Stock Alert Level', $threshold > 0 ? "Set to {$threshold}" : 'Turned off');
+
+        return back()->with('status', $threshold > 0
+            ? "Low stock alerts are sent at {$threshold} or fewer left."
+            : 'Low stock alerts are off.');
     }
 
     public function updateAutoDeactivate(Request $request): RedirectResponse

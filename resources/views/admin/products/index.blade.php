@@ -175,9 +175,21 @@
             <input type="hidden" name="enabled" value="{{ $autoDeactivate ? 0 : 1 }}">
             <div>
                 <div class="fw-semibold small">Auto-deactivate unavailable products: <span class="{{ $autoDeactivate ? 'text-success' : 'text-muted-slate' }}">{{ $autoDeactivate ? 'On' : 'Off' }}</span></div>
-                <div class="small text-muted-slate">Printful, CJ and AliExpress products are checked about once a day. When this is on, ones that are out of stock, no longer offered or can't be checked are taken off sale. Only you can put them back.</div>
+                <div class="small text-muted-slate">Printful, CJ and AliExpress products on sale are checked every few hours, the rest once a day. When this is on, ones that are out of stock, no longer offered or can't be checked are taken off sale. Only you can put them back.</div>
             </div>
             <button type="submit" class="btn btn-sm {{ $autoDeactivate ? 'btn-outline-secondary' : 'btn-accent' }}">{{ $autoDeactivate ? 'Turn off' : 'Turn on' }}</button>
+        </form>
+
+        <form action="{{ route('admin.products.low-stock-threshold') }}" method="POST" class="card-surface p-3 mb-3 d-flex flex-row align-items-center justify-content-between flex-wrap gap-2">
+            @csrf
+            <div>
+                <label for="lowStockThreshold" class="fw-semibold small">Low stock alert level</label>
+                <div class="small text-muted-slate">Sends a Telegram alert when a CJ or AliExpress variant drops to this many or fewer. 0 turns these alerts off.</div>
+            </div>
+            <div class="d-flex gap-2">
+                <input type="number" id="lowStockThreshold" name="threshold" value="{{ old('threshold', $lowStockThreshold) }}" min="0" max="1000" required class="form-control form-control-sm" style="width:90px">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
+            </div>
         </form>
     @endif
 

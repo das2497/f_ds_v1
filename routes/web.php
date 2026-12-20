@@ -217,6 +217,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::delete('/products', [AdminProductController::class, 'bulkDestroy'])->name('products.bulk-destroy');
     Route::post('/products/bulk-activate', [AdminProductController::class, 'bulkActivate'])->name('products.bulk-activate');
     Route::post('/products/auto-deactivate', [ProductStockController::class, 'updateAutoDeactivate'])->name('products.auto-deactivate');
+    Route::post('/products/low-stock-threshold', [ProductStockController::class, 'updateLowStockThreshold'])->name('products.low-stock-threshold');
     Route::put('/products/{product}/toggle-status', [AdminProductController::class, 'toggleStatus'])->name('products.toggle-status');
     Route::delete('/products/{product}', [AdminProductController::class, 'destroy'])->name('products.destroy');
 

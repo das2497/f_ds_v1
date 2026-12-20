@@ -5,6 +5,7 @@ namespace App\Services\Alerts;
 use App\Jobs\SendTelegramAlert;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Product;
 use App\Models\Refund;
 use App\Models\VendorOrder;
 use Closure;
@@ -27,6 +28,11 @@ class AdminAlerts
     private const PAID_BY_HAND = ['cj', 'aliexpress'];
 
     private const REPEAT_OUTAGE_AFTER_HOURS = 6;
+
+    private const MAX_LINES_PER_SECTION = 30;
+
+    /** Telegram's own limit is 4096 characters. */
+    private const MAX_MESSAGE_LENGTH = 3500;
 
     public function __construct(private readonly TelegramClient $telegram) {}
 
@@ -130,6 +136,76 @@ class AdminAlerts
             $this->reason($error),
             'Orders and stock checks for its products may fail. Check its API key or connection.',
         ], onceKey: "vendor-unreachable:{$vendor}", onceHours: self::REPEAT_OUTAGE_AFTER_HOURS);
+    }
+
+    /**
+     * A product put on or taken off sale by a person, in the admin or
+     * through the Google Sheet.
+     *
+     * @param  iterable<Product>  $products
+     */
+    public function productStatusChanged(iterable $products, bool $isActive, string $by, ?string $reason = null): void
+    {
+        $labels = collect($products)->map(fn (Product $product) => self::productLabel($product))->values()->all();
+
+        $this->sendSections([
+            ($isActive ? '🟢 <b>Activated</b>' : '⚪ <b>Deactivated</b>').' by '.e($by) => $labels,
+        ], silent: true, footer: $reason === null ? null : $this->reason($reason));
+    }
+
+    /**
+     * @param  array<string, list<string>>  $sections  heading => lines, both HTML
+     */
+    public function stockChanged(array $sections, bool $silent): void
+    {
+        $this->sendSections($sections, $silent);
+    }
+
+    public static function productLabel(Product $product, ?string $variantName = null): string
+    {
+        return e(Str::limit($product->title, 60).(filled($variantName) ? ' – '.Str::limit($variantName, 50) : ''));
+    }
+
+    /**
+     * Splits between lines where it is too long for one message.
+     *
+     * @param  array<string, list<string>>  $sections
+     */
+    private function sendSections(array $sections, bool $silent, ?string $footer = null): void
+    {
+        $lines = [];
+
+        foreach (array_filter($sections) as $heading => $items) {
+            $hidden = count($items) - self::MAX_LINES_PER_SECTION;
+            $lines = [
+                ...$lines,
+                $heading.' ('.count($items).')',
+                ...array_map(fn (string $item) => "• {$item}", array_slice($items, 0, self::MAX_LINES_PER_SECTION)),
+                ...($hidden > 0 ? ["… and {$hidden} more"] : []),
+            ];
+        }
+
+        if ($lines !== [] && $footer !== null) {
+            $lines[] = $footer;
+        }
+
+        $message = [];
+        $length = 0;
+
+        foreach ($lines as $line) {
+            if ($message !== [] && $length + mb_strlen($line) > self::MAX_MESSAGE_LENGTH) {
+                $this->send(fn () => $message, silent: $silent);
+                $message = [];
+                $length = 0;
+            }
+
+            $message[] = $line;
+            $length += mb_strlen($line) + 1;
+        }
+
+        if ($message !== []) {
+            $this->send(fn () => $message, silent: $silent);
+        }
     }
 
     /**

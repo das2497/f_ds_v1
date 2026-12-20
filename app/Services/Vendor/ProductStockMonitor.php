@@ -7,6 +7,7 @@ use App\Models\AppSetting;
 use App\Models\AuditLog;
 use App\Models\Product;
 use App\Services\Alerts\AdminAlerts;
+use App\Services\Alerts\StockChanges;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -46,6 +47,7 @@ class ProductStockMonitor
         private readonly CJService $cj,
         private readonly PrintfulService $printful,
         private readonly AdminAlerts $alerts,
+        private readonly StockChanges $changes,
     ) {}
 
     public static function enabled(): bool
@@ -69,11 +71,21 @@ class ProductStockMonitor
     }
 
     /**
-     * Checks one product against its source and applies the result.
+     * Checks one product against its source and applies the result. What
+     * changed is added to StockChanges, for the caller to send.
      *
      * @return string in_stock, out_of_stock, missing, error, outage or unlinked
      */
     public function check(Product $product): string
+    {
+        $before = $this->changes->snapshot($product);
+        $result = $this->runCheck($product);
+        $this->changes->compare($product, $before);
+
+        return $result;
+    }
+
+    private function runCheck(Product $product): string
     {
         $product->load('variants', 'vendorProductCandidate');
 
@@ -348,6 +360,7 @@ class ProductStockMonitor
         if ($product->is_active) {
             $product->update(['is_active' => false, 'auto_deactivated_reason' => $reason, 'auto_deactivated_at' => now()]);
             AuditLog::record('Product Auto-Deactivated', "\"{$product->title}\" (#{$product->id}): ".self::REASONS[$reason]." — {$details}");
+            $this->changes->deactivated($product, self::REASONS[$reason]);
         } elseif ($product->auto_deactivated_reason !== $reason) {
             $product->update(['auto_deactivated_reason' => $reason]);
         }

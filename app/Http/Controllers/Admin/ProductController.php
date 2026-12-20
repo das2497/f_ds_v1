@@ -9,6 +9,8 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\VendorProductCandidate;
+use App\Services\Alerts\AdminAlerts;
+use App\Services\Alerts\StockChanges;
 use App\Services\GoogleSheets\ProductCatalogSheetDeleter;
 use App\Services\GoogleSheets\ProductSheetImportStatus;
 use App\Services\Html\DescriptionSanitizer;
@@ -81,6 +83,7 @@ class ProductController extends Controller
         private readonly PrintfulService $printful,
         private readonly ImageOptimizer $imageOptimizer,
         private readonly ProductStockMonitor $stockMonitor,
+        private readonly AdminAlerts $alerts,
     ) {}
 
     public function index(Request $request): View|RedirectResponse
@@ -130,6 +133,7 @@ class ProductController extends Controller
         $sheetImport = app(ProductSheetImportStatus::class)->current();
 
         $autoDeactivate = ProductStockMonitor::enabled();
+        $lowStockThreshold = StockChanges::lowStockThreshold();
         $stockOutages = array_filter(array_map(
             fn (string $vendor) => $this->stockMonitor->outage($vendor),
             array_combine(array_keys(ProductStockMonitor::VENDORS), array_keys(ProductStockMonitor::VENDORS)),
@@ -144,7 +148,7 @@ class ProductController extends Controller
 
         $uncertainDesignCount = Product::whereHas('variants', fn (Builder $variant) => $variant->whereNotNull('design_uncertain_since'))->count();
 
-        return view('admin.products.index', compact('uncertainDesignCount', 'products', 'filters', 'categories', 'sort', 'perPage', 'statusCounts', 'sheetImport', 'autoDeactivate', 'stockOutages', 'readyIds', 'autoDeactivatedCounts'));
+        return view('admin.products.index', compact('uncertainDesignCount', 'products', 'filters', 'categories', 'sort', 'perPage', 'statusCounts', 'sheetImport', 'autoDeactivate', 'lowStockThreshold', 'stockOutages', 'readyIds', 'autoDeactivatedCounts'));
     }
 
     /**
@@ -555,6 +559,11 @@ class ProductController extends Controller
         return $message;
     }
 
+    private function adminName(): string
+    {
+        return (string) (auth()->user()?->name ?? 'an admin');
+    }
+
     public function toggleStatus(Product $product): RedirectResponse
     {
         if (! $product->is_active && ! $product->hasActiveVariant()) {
@@ -575,6 +584,8 @@ class ProductController extends Controller
             $product->is_active ? 'Product Activated' : 'Product Deactivated',
             "\"{$product->title}\" (#{$product->id})"
         );
+
+        $this->alerts->productStatusChanged([$product], $product->is_active, $this->adminName());
 
         return back()->with('status', "\"{$product->title}\" is now ".($product->is_active ? 'active.' : 'inactive.'));
     }
@@ -605,11 +616,12 @@ class ProductController extends Controller
             }
 
             $product->update(['is_active' => true]);
-            $activated[] = $product->id;
+            $activated[$product->id] = $product;
         }
 
         if ($activated !== []) {
-            AuditLog::record('Product Activated', count($activated).' activated in bulk: #'.implode(', #', $activated));
+            AuditLog::record('Product Activated', count($activated).' activated in bulk: #'.implode(', #', array_keys($activated)));
+            $this->alerts->productStatusChanged($activated, true, $this->adminName());
         }
 
         $redirect = back()->with('status', count($activated).' '.Str::plural('product', count($activated)).' activated.');
@@ -758,6 +770,8 @@ class ProductController extends Controller
         $status = "{$count} {$noun} marked ".($isActive ? 'active.' : 'inactive.');
 
         if ($warning = $this->deactivateIfUnsellable($product->refresh())) {
+            $this->alerts->productStatusChanged([$product], false, $this->adminName(), $warning);
+
             return back()->with('status', $status)->withErrors(['is_active' => $warning]);
         }
 
@@ -1017,6 +1031,10 @@ class ProductController extends Controller
         $editPage = redirect()->route('admin.products.edit', $product);
 
         if ($warning = $this->deactivateIfUnsellable($product->refresh())) {
+            if ($wasActive) {
+                $this->alerts->productStatusChanged([$product], false, $this->adminName(), $warning);
+            }
+
             return $editPage->with('status', 'Product updated.')->withErrors(['is_active' => $warning]);
         }
 
@@ -1024,6 +1042,10 @@ class ProductController extends Controller
             $product->update(['is_active' => false] + $autoDeactivation);
 
             return $editPage->with('status', 'Product updated.')->withErrors(['is_active' => $blocker]);
+        }
+
+        if ($wasActive !== $product->is_active) {
+            $this->alerts->productStatusChanged([$product], $product->is_active, $this->adminName());
         }
 
         return $editPage->with('status', 'Product updated.');

@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Subcategory;
+use App\Services\Alerts\AdminAlerts;
 use App\Services\Html\DescriptionSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,8 @@ use Illuminate\Validation\ValidationException;
  */
 class SheetWebhookController extends Controller
 {
+    public function __construct(private readonly AdminAlerts $alerts) {}
+
     public function handle(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -68,6 +71,7 @@ class SheetWebhookController extends Controller
         }
 
         $isActive = $this->toBoolean($data['Active']);
+        $wasActive = $product->is_active;
 
         if ($isActive && ! $product->is_active && ! $product->hasActiveVariant()) {
             return response()->json(['error' => 'No active variants yet — add or fetch them in the app before setting Active to TRUE.'], 422);
@@ -83,6 +87,10 @@ class SheetWebhookController extends Controller
         ]);
 
         AuditLog::record('Product Updated via Sheet', "\"{$product->title}\" (#{$product->id})");
+
+        if ($wasActive !== $isActive) {
+            $this->alerts->productStatusChanged([$product], $isActive, 'the Google Sheet');
+        }
 
         return response()->json(['status' => 'ok']);
     }
