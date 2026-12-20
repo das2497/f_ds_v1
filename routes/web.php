@@ -18,6 +18,7 @@ use App\Http\Controllers\Admin\HomepageSectionController;
 use App\Http\Controllers\Admin\ImageTemplateSettingsController;
 use App\Http\Controllers\Admin\MaintenanceController as AdminMaintenanceController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Admin\PolicyController as AdminPolicyController;
 use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Http\Controllers\Admin\ProductAiListingController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
@@ -46,6 +47,7 @@ use App\Http\Controllers\CustomPrintController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderCancelController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PolicyController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReviewController;
@@ -53,6 +55,7 @@ use App\Http\Controllers\RobotsController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\StripeWebhookController;
 use App\Http\Controllers\WishlistController;
+use App\Services\Html\PolicyPage;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 
@@ -89,9 +92,9 @@ Route::post('/stripe/webhook', [StripeWebhookController::class, 'handle'])->name
 
 Route::post('/consent', [ConsentController::class, 'store'])->name('consent.store');
 
-Route::view('/policies/privacy', 'store.policies.privacy')->name('policies.privacy');
-Route::view('/policies/terms', 'store.policies.terms')->name('policies.terms');
-Route::view('/policies/shipping-refund', 'store.policies.shipping-refund')->name('policies.shipping-refund');
+Route::get('/policies/privacy', PolicyController::class)->defaults('policy', 'privacy')->name('policies.privacy');
+Route::get('/policies/terms', PolicyController::class)->defaults('policy', 'terms')->name('policies.terms');
+Route::get('/policies/shipping-refund', PolicyController::class)->defaults('policy', 'shipping-refund')->name('policies.shipping-refund');
 
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 Route::get('/robots.txt', RobotsController::class)->name('robots');
@@ -279,6 +282,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:super-admin'])
 
     Route::get('/pricing-settings', [PricingSettingsController::class, 'index'])->name('pricing-settings');
     Route::put('/pricing-settings', [PricingSettingsController::class, 'update'])->name('pricing-settings.update');
+
+    Route::get('/policies/{policy?}', [AdminPolicyController::class, 'edit'])->whereIn('policy', PolicyPage::slugs())->name('policies.edit');
+    Route::put('/policies/{policy}', [AdminPolicyController::class, 'update'])->whereIn('policy', PolicyPage::slugs())->name('policies.update');
+    Route::delete('/policies/{policy}', [AdminPolicyController::class, 'destroy'])->whereIn('policy', PolicyPage::slugs())->name('policies.destroy');
 
     Route::get('/image-template-settings', [ImageTemplateSettingsController::class, 'index'])->name('image-template-settings');
     Route::put('/image-template-settings', [ImageTemplateSettingsController::class, 'update'])->name('image-template-settings.update');

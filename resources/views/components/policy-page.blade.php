@@ -53,7 +53,7 @@
         </p>
       @endif
 
-      <div class="policy-content">
+      <div class="policy-content rich-content">
         {{ $slot }}
       </div>
 

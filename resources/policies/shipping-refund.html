@@ -1,35 +1,13 @@
-@php
-    $storeName = config('store.name');
-    $supportEmail = config('store.contact.email');
-    $freeShippingThreshold = config('store.free_shipping_threshold');
-    $returnWindow = config('store.return_window_days');
-@endphp
-
-<x-policy-page
-    heading="Shipping & Refund Policy"
-    description="How {{ $storeName }} ships orders across the USA, our delivery estimates, the 2-hour free cancellation window, and how returns and refunds work."
-    updated="2026-10-27"
-    :sections="[
-        'overview' => 'Shipping Overview',
-        'rates' => 'Rates & Delivery Estimates',
-        'tracking' => 'Order Tracking',
-        'cancellation' => '2-Hour Cancellation Window',
-        'returns' => 'Returns & Refunds',
-        'damaged' => 'Damaged or Defective Items',
-        'non-returnable' => 'Non-Returnable Items',
-        'contact' => 'Contact Support',
-    ]">
-
-<h2 id="overview">1. Shipping Overview</h2>
+<h3>1. Shipping Overview</h3>
 <p>
   We ship to addresses across the United States. Orders are fulfilled through our trusted fulfillment
   partners, and items in the same order may occasionally ship separately depending on where they are
   produced or warehoused. You are not charged extra when an order ships in more than one package.
 </p>
 
-<h2 id="rates">2. Rates &amp; Delivery Estimates</h2>
+<h3>2. Rates &amp; Delivery Estimates</h3>
 <p>
-  Shipping is free on orders over ${{ $freeShippingThreshold }}. Below that threshold, shipping is
+  Shipping is free on orders over ${{free_shipping_threshold}}. Below that threshold, shipping is
   calculated at checkout based on your delivery address and the items in your cart, and the exact
   amount is shown before you pay.
 </p>
@@ -43,18 +21,15 @@
   time described below.
 </p>
 
-<h2 id="tracking">3. Order Tracking</h2>
+<h3>3. Order Tracking</h3>
 <p>
   Once your order ships you will receive a tracking link by email. You can also follow an order's
-  progress at any time from <a href="{{ route('account.orders') }}" class="text-accent">your order
+  progress at any time from <a href="/account/orders">your order
   history</a>. If an order ships in multiple packages, each one gets its own tracking information.
 </p>
 
-<h2 id="cancellation">4. 2-Hour Cancellation Window</h2>
-<div class="cancellation-notice mb-3">
-  <i class="bi bi-clock-history me-2" style="color:#B45309" aria-hidden="true"></i>
-  <strong style="color:#92400E">You can cancel any order free of charge within 2 hours of payment confirmation.</strong>
-</div>
+<h3>4. 2-Hour Cancellation Window</h3>
+<p class="rte-card" style="background-color: #FFFBEB"><strong style="color: #92400E">You can cancel any order free of charge within 2 hours of payment confirmation.</strong></p>
 <p>
   After your payment is verified, your order enters a 2-hour hold period before it is sent to our
   fulfillment partners. During this window you can cancel the order yourself from your account and
@@ -65,9 +40,9 @@
   the returns process in section 5 applies instead.
 </p>
 
-<h2 id="returns">5. Returns &amp; Refunds</h2>
+<h3>5. Returns &amp; Refunds</h3>
 <p>
-  If you are not satisfied with your order, contact our support team within {{ $returnWindow }} days
+  If you are not satisfied with your order, contact our support team within {{return_window_days}} days
   of delivery and we will send you return instructions. Please keep the original packaging where
   possible.
 </p>
@@ -78,25 +53,23 @@
   returned used, damaged, or with missing parts for reasons not caused by us.
 </p>
 
-<h2 id="damaged">6. Damaged or Defective Items</h2>
+<h3>6. Damaged or Defective Items</h3>
 <p>
   If an item arrives damaged or defective, contact us within 7 days of delivery and include photos of
   the item and its packaging. We will arrange a replacement or a full refund at no additional cost to
   you, and you will not be asked to pay return shipping.
 </p>
 
-<h2 id="non-returnable">7. Non-Returnable Items</h2>
+<h3>7. Non-Returnable Items</h3>
 <p>
   Some items cannot be returned unless they arrive damaged or defective. This includes personalized
   or made-to-order products, and items sold as final sale. Where an item is non-returnable, that is
   stated on its product page before you buy.
 </p>
 
-<h2 id="contact">8. Contact Support</h2>
+<h3>8. Contact Support</h3>
 <p>
   For any shipping, cancellation or refund question, email us at
-  <a href="mailto:{{ $supportEmail }}" class="text-accent">{{ $supportEmail }}</a>. Include your order
+  <a href="mailto:{{support_email}}">{{support_email}}</a>. Include your order
   number so we can help you faster.
 </p>
-
-</x-policy-page>

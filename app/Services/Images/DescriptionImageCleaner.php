@@ -2,12 +2,13 @@
 
 namespace App\Services\Images;
 
+use App\Models\Policy;
 use App\Models\Product;
 use Illuminate\Support\Facades\Storage;
 
 /**
  * Deletes images uploaded through the description editor once no product
- * description shows them any more. Only ever touches that one folder.
+ * description or policy shows them any more. Only ever touches that one folder.
  */
 class DescriptionImageCleaner
 {
@@ -24,14 +25,15 @@ class DescriptionImageCleaner
     }
 
     /**
-     * Skips any image another product still shows, since descriptions get
+     * Skips any image another product or a policy still shows, since descriptions get
      * copied from one product to the next.
      *
      * @param  array<int, string>  $paths
      */
     public function deleteUnused(array $paths): int
     {
-        $unused = array_filter($paths, fn (string $path) => ! Product::where('description', 'like', "%{$path}%")->exists());
+        $unused = array_filter($paths, fn (string $path) => ! Product::where('description', 'like', "%{$path}%")->exists()
+            && ! Policy::where('content', 'like', "%{$path}%")->exists());
 
         if ($unused !== []) {
             Storage::disk('public')->delete(array_values($unused));
