@@ -47,6 +47,7 @@
   <div class="nav-section-label">Customers</div>
   <nav class="nav flex-column">
     <a class="nav-link {{ request()->routeIs('admin.customers*') ? 'active' : '' }}" href="{{ route('admin.customers') }}"><i class="bi bi-person-circle"></i> Customers</a>
+    <a class="nav-link {{ request()->routeIs('admin.messages*') ? 'active' : '' }}" href="{{ route('admin.messages') }}"><i class="bi bi-envelope"></i> Messages @if ($unreadMessageCount)<span class="badge rounded-pill bg-danger">{{ $unreadMessageCount }}<span class="visually-hidden"> unread</span></span>@endif</a>
   </nav>
 
   <div class="nav-section-label">Financials &amp; Taxes</div>

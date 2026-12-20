@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Category;
+use App\Models\ContactMessage;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Subcategory;
@@ -61,6 +62,10 @@ class AppServiceProvider extends ServiceProvider
         View::composer('partials.store-header', function ($view) {
             $view->with('cartItemCount', app(CartResolver::class)->currentCount(request()));
             $view->with('wishlistItemCount', auth()->user()?->wishlists()->count() ?? 0);
+        });
+
+        View::composer('partials.admin-sidebar', function ($view) {
+            $view->with('unreadMessageCount', ContactMessage::whereNull('read_at')->count());
         });
 
         View::composer('components.product-card', function ($view) {

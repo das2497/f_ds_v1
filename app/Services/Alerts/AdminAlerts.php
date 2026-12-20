@@ -3,6 +3,7 @@
 namespace App\Services\Alerts;
 
 use App\Jobs\SendTelegramAlert;
+use App\Models\ContactMessage;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -47,6 +48,15 @@ class AdminAlerts
             $this->orderLine($order),
             ...$this->itemLines($order->items),
         ], $order, silent: true);
+    }
+
+    public function contactMessageReceived(ContactMessage $message): void
+    {
+        $this->send(fn () => [
+            '✉️ <b>New contact message</b>',
+            'About: '.e($message->topicLabel()),
+            '<a href="'.e(route('admin.messages.show', $message)).'">Open message</a>',
+        ]);
     }
 
     public function paymentForCancelledOrder(Order $order): void

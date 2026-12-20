@@ -91,6 +91,7 @@ class ContactPageTest extends TestCase
         $this->post(route('contact.store'), $this->input(['website' => 'https://spam.example']))->assertRedirect(route('contact'));
 
         Mail::assertNothingQueued();
+        $this->assertDatabaseEmpty('contact_messages');
     }
 
     public function test_repeated_messages_are_limited(): void

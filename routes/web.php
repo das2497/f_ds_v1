@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\AnalyticsUtmController;
 use App\Http\Controllers\Admin\AuditLogController as AdminAuditLogController;
 use App\Http\Controllers\Admin\CarouselSlideController;
 use App\Http\Controllers\Admin\CategoryController;
+use App\Http\Controllers\Admin\ContactMessageController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\Ga4DashboardController;
@@ -257,6 +258,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 
     Route::get('/refunds', [AdminRefundController::class, 'index'])->name('refunds');
     Route::post('/refunds', [AdminRefundController::class, 'store'])->name('refunds.store');
+
+    Route::get('/messages', [ContactMessageController::class, 'index'])->name('messages');
+    Route::get('/messages/{message}', [ContactMessageController::class, 'show'])->name('messages.show');
+    Route::post('/messages/{message}/unread', [ContactMessageController::class, 'markUnread'])->name('messages.unread');
+    Route::delete('/messages/{message}', [ContactMessageController::class, 'destroy'])->name('messages.destroy');
 
     Route::get('/customers', [AdminCustomerController::class, 'index'])->name('customers');
     Route::get('/customers/{customer}', [AdminCustomerController::class, 'show'])->name('customers.show');
