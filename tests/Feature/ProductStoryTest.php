@@ -73,11 +73,16 @@ class ProductStoryTest extends TestCase
         $this->save($product, $sample.'<h3 class="bi-gift">Real</h3><p>Words.</p>'.$sample)->assertSessionHasNoErrors();
         $this->assertSame('<h3 class="bi-gift">Real</h3><p>Words.</p>', $product->refresh()->page_sections);
 
-        $this->save($product, str_repeat($sample, 3))->assertSessionHasNoErrors();
+        $this->save($product, ProductStory::sampleTemplate())->assertSessionHasNoErrors();
         $this->assertNull($product->refresh()->page_sections);
-        $this->get(route('admin.products.edit', $product))->assertOk()->assertSee(str_repeat($sample, 3));
+        $this->get(route('admin.products.edit', $product))->assertOk()->assertSee(ProductStory::sampleTemplate());
 
-        $this->save($product, str_replace('Your section heading', 'Half done', $sample))->assertSessionHasErrors('page_sections');
+        $this->save($product, str_replace('[Your section heading]', 'Half done', $sample))->assertSessionHasErrors('page_sections');
+
+        $written = '<h3 class="bi-stars">Done</h3><p>Words.</p><ul><li>One</li></ul><p class="rte-card">Tip</p>'
+            .'<table><tbody><tr><th>Size</th><td>8mm</td></tr></tbody></table><p class="rte-banner"><strong>Bye</strong></p>';
+        $this->save($product, $written)->assertSessionHasNoErrors();
+        $this->assertSame($written, $product->refresh()->page_sections);
     }
 
     public function test_a_product_without_sections_shows_none(): void

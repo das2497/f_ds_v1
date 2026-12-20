@@ -45,6 +45,10 @@ class ProductListingWriter
 
     private const MAX_OPTIONS = 40;
 
+    private const MAX_SECTION_POINTS = 4;
+
+    private const MAX_SECTION_SPECIFICATIONS = 5;
+
     public function __construct(
         private readonly AliExpressService $aliExpress,
         private readonly OllamaJsonClient $ollama,
@@ -264,7 +268,7 @@ class ProductListingWriter
             ),
             'short_description' => $this->shorten($this->text($written['short_description'] ?? null) ?: $intro, self::MAX_SHORT_DESCRIPTION_LENGTH),
             'highlights' => array_slice(array_values($highlights), 0, self::MAX_HIGHLIGHTS),
-            'page_sections' => $this->pageSections($written['page_sections'] ?? null),
+            'page_sections' => $this->pageSections($written, $specifications, $hasOnlyKnownNumbers),
             'slug' => $this->slug($this->text($written['slug'] ?? null) ?: $title, $product),
             'meta_title' => $this->shorten($this->text($written['meta_title'] ?? null) ?: $title, $metaTitleLimit),
             'meta_description' => $this->shorten($this->text($written['meta_description'] ?? null) ?: $intro, self::MAX_META_DESCRIPTION_LENGTH),
@@ -307,11 +311,19 @@ class ProductListingWriter
     }
 
     /**
-     * HTML for the Page Sections editor. Too long is dropped, not cut, as
-     * with the highlights.
+     * HTML for the Page Sections editor, laid out like its sample: a list in
+     * the first section, a highlighted tip in the second, and specifications
+     * with a closing line in the last. Too long is dropped, not cut, as with
+     * the highlights.
+     *
+     * @param  array<string, mixed>  $written
+     * @param  array<int, array{name: string, value: string}>  $specifications
+     * @param  \Closure(string): bool  $hasOnlyKnownNumbers
      */
-    private function pageSections(mixed $rows): string
+    private function pageSections(array $written, array $specifications, \Closure $hasOnlyKnownNumbers): string
     {
+        $isUsable = fn (string $text) => mb_strlen($text) <= ProductStory::MAX_TEXT_LENGTH && $hasOnlyKnownNumbers($text);
+        $rows = $written['page_sections'] ?? null;
         $sections = [];
 
         foreach (is_array($rows) ? $rows : [] as $row) {
@@ -324,7 +336,21 @@ class ProductListingWriter
             }
         }
 
-        return ProductStory::toHtml(array_slice($sections, 0, ProductStory::SECTION_COUNT));
+        if ($sections === []) {
+            return '';
+        }
+
+        $sections = array_slice($sections, 0, ProductStory::SECTION_COUNT);
+        $last = array_key_last($sections);
+        $highlight = $this->text($written['section_tip'] ?? null);
+        $banner = $this->text($written['closing_line'] ?? null);
+
+        $sections[0]['points'] = array_slice(array_filter($this->strings($written['section_points'] ?? null), $isUsable), 0, self::MAX_SECTION_POINTS);
+        $sections[min(1, $last)]['highlight'] = $isUsable($highlight) ? $highlight : '';
+        $sections[$last]['specifications'] = array_slice($specifications, 0, self::MAX_SECTION_SPECIFICATIONS);
+        $sections[$last]['banner'] = mb_strlen($banner) <= ProductStory::MAX_HEADING_LENGTH && $hasOnlyKnownNumbers($banner) ? $banner : '';
+
+        return ProductStory::toHtml($sections);
     }
 
     private function slug(string $text, ?Product $product): string
@@ -459,6 +485,9 @@ class ProductListingWriter
               "whats_included": ["<item, only if the data states package contents; else leave the array empty>"],
               "good_to_know": ["<honest limits a buyer should know, e.g. not waterproof, batteries not included; only from the data, else leave empty>"],
               "page_sections": [{"icon": "<the best match from the icon list>", "heading": "<4-8 words naming one benefit, at most {$headingLimit} characters>", "text": "<2-3 sentences on how that benefit helps in daily use, at most {$sectionTextLimit} characters>"}],
+              "section_points": ["<3-4 short points that support the first page section, 3-10 words each>"],
+              "section_tip": "<one sentence worth pointing out next to the second page section, e.g. a way to use it; only from the data, else leave empty>",
+              "closing_line": "<3-8 words that round off the page, at most {$headingLimit} characters>",
               "slug": "<3-7 lowercase words joined by hyphens, the main search phrase>",
               "meta_title": "<main search phrase first, at most {$metaTitleLimit} characters, without the store name>",
               "meta_description": "<one or two complete sentences with the main benefit, 120-{$metaDescriptionLimit} characters>"
@@ -466,7 +495,7 @@ class ProductListingWriter
             Give exactly {$highlightCount} highlights, each a different benefit and the
             strongest reasons to buy. Give 4-6 features. Give exactly
             {$sectionCount} page_sections, each about a different benefit and not repeating the
-            features word for word; the icon list is: {$icons}. List every specification useful to a shopper, and
+            features word for word; the last one introduces the specifications. The icon list is: {$icons}. List every specification useful to a shopper, and
             skip supplier trivia such as origin codes or "high-concerned chemical".
             PROMPT;
     }

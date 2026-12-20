@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  */
 class ProductStory
 {
-    /** How many sections the AI writes and a new product starts with. */
+    /** How many sections the AI writes. */
     public const SECTION_COUNT = 3;
 
     public const MAX_HEADING_LENGTH = 80;
@@ -30,9 +30,16 @@ class ProductStory
         'bicycle', 'car-front', 'music-note', 'phone', 'person-arms-up', 'recycle',
     ];
 
-    private const SAMPLE_HEADING = 'Your section heading';
-
-    private const SAMPLE_TEXT = 'Write two or three sentences about this benefit.';
+    /** Every piece of sample text is in here, so none of it can reach shoppers. */
+    private const SAMPLES = [
+        'heading' => '[Your section heading]',
+        'text' => '[Write two or three sentences about this benefit.]',
+        'point' => '[A short point about it]',
+        'highlight' => '[One thing worth pointing out, such as a tip or what makes it different.]',
+        'name' => '[Detail]',
+        'value' => '[Value]',
+        'banner' => '[A short closing line]',
+    ];
 
     /** Part of the template => the file holding its original version. */
     private const PARTS = ['html' => 'section.html', 'css' => 'style.css', 'js' => 'script.js'];
@@ -97,21 +104,44 @@ class ProductStory
     }
 
     /**
-     * One untouched section, as the editor offers it to a product that has
-     * none. Left as it is, it isn't saved.
+     * What the editor holds for a product that has no sections yet: one of
+     * each kind of content, ready to be written over.
      */
-    public static function sampleSection(): string
+    public static function sampleTemplate(): string
     {
-        return self::toHtml([['icon' => self::ICONS[0], 'heading' => self::SAMPLE_HEADING, 'text' => self::SAMPLE_TEXT]]);
+        $sample = self::SAMPLES;
+        $section = ['heading' => $sample['heading'], 'text' => $sample['text']];
+
+        return self::toHtml([
+            ['icon' => 'stars', ...$section, 'points' => array_fill(0, 3, $sample['point'])],
+            ['icon' => 'heart', ...$section, 'highlight' => $sample['highlight']],
+            ['icon' => 'rulers', ...$section, 'specifications' => array_fill(0, 3, ['name' => $sample['name'], 'value' => $sample['value']]), 'banner' => $sample['banner']],
+        ]);
     }
 
     /**
-     * The editor's content as it can be saved, without untouched samples.
+     * The plain section added by the editor's "Add a section" button.
+     */
+    public static function sampleSection(): string
+    {
+        return self::toHtml([['icon' => self::ICONS[0], 'heading' => self::SAMPLES['heading'], 'text' => self::SAMPLES['text']]]);
+    }
+
+    /**
+     * The editor's content as it can be saved, without the sections that
+     * hold nothing but sample text.
      */
     public static function clean(?string $html): ?string
     {
-        $sample = '/<h3[^>]*>\s*'.preg_quote(self::SAMPLE_HEADING, '/').'\s*<\/h3>\s*<p[^>]*>\s*'.preg_quote(self::SAMPLE_TEXT, '/').'\s*<\/p>/';
-        $clean = trim((string) preg_replace($sample, '', (string) DescriptionSanitizer::sanitizeRich($html)));
+        $sections = preg_split('/(?=<h3\b)/i', (string) DescriptionSanitizer::sanitizeRich($html)) ?: [];
+
+        $clean = trim(implode('', array_filter($sections, function (string $section): bool {
+            $text = DescriptionSanitizer::toPlainText($section);
+            $hasSample = Str::contains($text, self::SAMPLES);
+            $isOnlySample = $hasSample && trim(str_replace(self::SAMPLES, '', $text)) === '' && ! str_contains($section, '<img');
+
+            return ! $isOnlySample;
+        })));
 
         return $clean !== '' ? $clean : null;
     }
@@ -124,21 +154,42 @@ class ProductStory
     public static function rules(): array
     {
         return ['nullable', 'string', 'max:60000', function (string $attribute, mixed $value, \Closure $fail): void {
-            if (is_string($value) && Str::contains((string) self::clean($value), [self::SAMPLE_HEADING, self::SAMPLE_TEXT])) {
-                $fail('A page section still has its sample heading or text. Replace it, or delete that section.');
+            if (is_string($value) && Str::contains(DescriptionSanitizer::toPlainText(self::clean($value)), self::SAMPLES)) {
+                $fail('A page section still has sample text in [brackets]. Write over it, or delete it.');
             }
         }];
     }
 
     /**
-     * @param  array<int, array{icon: string, heading: string, text: string}>  $sections  plain text
+     * @param  array<int, array{icon: string, heading: string, text: string, points?: array<int, string>, highlight?: string, specifications?: array<int, array{name: string, value: string}>, banner?: string}>  $sections  plain text
      */
     public static function toHtml(array $sections): string
     {
-        return implode('', array_map(
-            fn (array $section) => '<h3 class="bi-'.e($section['icon']).'">'.e($section['heading']).'</h3><p>'.e($section['text']).'</p>',
-            $sections,
-        ));
+        $html = '';
+
+        foreach ($sections as $section) {
+            $html .= '<h3 class="bi-'.e($section['icon']).'">'.e($section['heading']).'</h3><p>'.e($section['text']).'</p>';
+
+            if (filled($section['points'] ?? null)) {
+                $html .= '<ul>'.implode('', array_map(fn (string $point) => '<li>'.e($point).'</li>', $section['points'])).'</ul>';
+            }
+
+            if (filled($section['highlight'] ?? null)) {
+                $html .= '<p class="rte-card">'.e($section['highlight']).'</p>';
+            }
+
+            if (filled($section['specifications'] ?? null)) {
+                $html .= '<table><tbody>'
+                    .implode('', array_map(fn (array $row) => '<tr><th>'.e($row['name']).'</th><td>'.e($row['value']).'</td></tr>', $section['specifications']))
+                    .'</tbody></table>';
+            }
+
+            if (filled($section['banner'] ?? null)) {
+                $html .= '<p class="rte-banner"><strong>'.e($section['banner']).'</strong></p>';
+            }
+        }
+
+        return $html;
     }
 
     /**

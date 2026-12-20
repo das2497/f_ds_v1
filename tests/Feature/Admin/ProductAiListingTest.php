@@ -150,11 +150,16 @@ class ProductAiListingTest extends TestCase
                 ['icon' => 'heart', 'heading' => 'No text'],
                 ['icon' => 'heart', 'heading' => 'Too long', 'text' => str_repeat('long ', 90)],
             ],
+            'section_points' => ['Plugs into USB', 'Lasts 50,000 hours', ['junk']],
+            'section_tip' => 'Wipe the wall <b>before</b> you stick it on.',
+            'closing_line' => 'Light up your room',
+            'specifications' => [['name' => 'Voltage', 'value' => '5 V'], ['name' => 'Power', 'value' => '99W']],
         ]);
 
         $this->write($this->product())->assertOk()
-            ->assertJsonPath('listing.page_sections', '<h3 class="bi-brightness-high">Light Without Dark Spots</h3><p>Glows evenly for 12 hours.</p>'
-                .'<h3 class="bi-stars">Slim Enough to Hide</h3><p>Only 8mm wide.</p>')
+            ->assertJsonPath('listing.page_sections', '<h3 class="bi-brightness-high">Light Without Dark Spots</h3><p>Glows evenly for 12 hours.</p><ul><li>Plugs into USB</li></ul>'
+                .'<h3 class="bi-stars">Slim Enough to Hide</h3><p>Only 8mm wide.</p><p class="rte-card">Wipe the wall before you stick it on.</p>'
+                .'<table><tbody><tr><th>Voltage</th><td>5 V</td></tr></tbody></table><p class="rte-banner"><strong>Light up your room</strong></p>')
             ->assertJsonPath('unverified_numbers', ['12']);
     }
 
