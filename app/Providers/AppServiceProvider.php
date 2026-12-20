@@ -12,6 +12,7 @@ use App\Observers\ProductSheetObserver;
 use App\Observers\ProductVariantSheetObserver;
 use App\Services\Alerts\SheetSyncErrors;
 use App\Services\Cart\CartResolver;
+use App\Services\SiteAddress;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Event;
@@ -34,6 +35,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrapFive();
+
+        if ($this->app->runningInConsole()) {
+            SiteAddress::useForConsoleLinks();
+        }
 
         Event::listen(MessageLogged::class, SheetSyncErrors::class);
 

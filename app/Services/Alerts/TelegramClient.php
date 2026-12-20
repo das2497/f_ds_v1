@@ -2,6 +2,7 @@
 
 namespace App\Services\Alerts;
 
+use App\Models\AppSetting;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -16,12 +17,22 @@ class TelegramClient
 {
     public function hasToken(): bool
     {
-        return filled(config('services.telegram.bot_token'));
+        return filled($this->botToken());
     }
 
     public function configured(): bool
     {
-        return $this->hasToken() && filled(config('services.telegram.chat_id'));
+        return $this->hasToken() && filled($this->chatId());
+    }
+
+    private function botToken(): ?string
+    {
+        return AppSetting::get('telegram.bot_token') ?: config('services.telegram.bot_token');
+    }
+
+    private function chatId(): ?string
+    {
+        return AppSetting::get('telegram.chat_id') ?: config('services.telegram.chat_id');
     }
 
     /**
@@ -30,7 +41,7 @@ class TelegramClient
     public function sendMessage(string $html, bool $silent = false): void
     {
         $this->call('sendMessage', [
-            'chat_id' => config('services.telegram.chat_id'),
+            'chat_id' => $this->chatId(),
             'text' => $html,
             'parse_mode' => 'HTML',
             'disable_notification' => $silent,
@@ -38,8 +49,13 @@ class TelegramClient
         ]);
     }
 
+    public function sendTest(): void
+    {
+        $this->sendMessage('✅ <b>'.e(config('store.name')).'</b> admin alerts are working.');
+    }
+
     /**
-     * Chats that recently messaged the bot, for finding TELEGRAM_CHAT_ID.
+     * Chats that recently messaged the bot, for finding the chat ID.
      *
      * @return array<string, string> chat ID => name
      */
@@ -58,7 +74,7 @@ class TelegramClient
     private function call(string $method, array $payload = []): Response
     {
         try {
-            $response = Http::timeout(10)->post('https://api.telegram.org/bot'.config('services.telegram.bot_token')."/{$method}", $payload);
+            $response = Http::timeout(10)->post('https://api.telegram.org/bot'.$this->botToken()."/{$method}", $payload);
         } catch (ConnectionException) {
             throw new RuntimeException('Could not reach Telegram.');
         }

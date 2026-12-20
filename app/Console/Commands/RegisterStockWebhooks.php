@@ -28,7 +28,7 @@ class RegisterStockWebhooks extends Command
         }
 
         if (! Str::startsWith(route('home'), 'https://')) {
-            $this->error('Vendors can only reach a public HTTPS address. Run this on the live site, with APP_URL set to it.');
+            $this->error('Vendors can only reach a public HTTPS address. Run this on the live site, with that address saved on the Gateway Settings page.');
 
             return self::FAILURE;
         }

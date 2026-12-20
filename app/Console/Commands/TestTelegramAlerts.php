@@ -8,20 +8,20 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 #[Signature('app:test-telegram')]
-#[Description('Send a test alert to Telegram, or list chat IDs to choose from when TELEGRAM_CHAT_ID is not set yet.')]
+#[Description('Send a test alert to Telegram, or list chat IDs to choose from when no chat ID is set yet.')]
 class TestTelegramAlerts extends Command
 {
     public function handle(TelegramClient $telegram): int
     {
         if (! $telegram->hasToken()) {
-            $this->error('TELEGRAM_BOT_TOKEN is not set in .env.');
+            $this->error('No bot token yet. Add it on the Gateway Settings page.');
 
             return self::FAILURE;
         }
 
         try {
             if ($telegram->configured()) {
-                $telegram->sendMessage('✅ <b>'.e(config('store.name')).'</b> admin alerts are working.');
+                $telegram->sendTest();
                 $this->info('Test alert sent.');
 
                 return self::SUCCESS;
@@ -40,7 +40,7 @@ class TestTelegramAlerts extends Command
             return self::FAILURE;
         }
 
-        $this->info('Put one of these in .env as TELEGRAM_CHAT_ID:');
+        $this->info('Save one of these as the chat ID on the Gateway Settings page:');
 
         foreach ($chats as $id => $name) {
             $this->line("{$id}  {$name}");

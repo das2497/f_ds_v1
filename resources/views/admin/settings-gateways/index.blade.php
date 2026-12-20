@@ -19,6 +19,48 @@
         @method('PUT')
 
         <div class="table-admin p-4 mb-3">
+            <h6 class="mb-3"><i class="bi bi-globe me-2 text-accent"></i>Store Address</h6>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="storeUrl" class="form-label small">Public address</label>
+                    <input type="url" id="storeUrl" name="store_url" class="form-control @error('store_url') is-invalid @enderror" value="{{ old('store_url') }}" placeholder="{{ \App\Services\SiteAddress::url() }}">
+                    @error('store_url')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    <div class="form-text">Used for links in emails and alerts, and for vendor webhooks. Must start with <code>https://</code>.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-admin p-4 mb-3" id="telegram">
+            <h6 class="mb-3"><i class="bi bi-telegram me-2 text-accent"></i>Telegram Admin Alerts</h6>
+            <div class="small text-muted-slate mb-3">Create a bot with <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a>, save its token here, send the bot any message, then press "Find chat ID" below.</div>
+            @error('telegram')
+                <div class="alert alert-danger small py-2">{{ $message }}</div>
+            @enderror
+            @if (session('telegramChats'))
+                <div class="alert alert-info small py-2">
+                    <div>Choose where alerts go, then Save Changes:</div>
+                    @foreach (session('telegramChats') as $chatId => $chatName)
+                        <button type="button" class="btn btn-sm btn-accent mt-2 me-1" data-chat-id="{{ $chatId }}" onclick="document.getElementById('telegramChatId').value = this.dataset.chatId">{{ $chatName }} ({{ $chatId }})</button>
+                    @endforeach
+                </div>
+            @endif
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="telegramBotToken" class="form-label small">Bot Token</label>
+                    <input type="password" id="telegramBotToken" name="telegram_bot_token" class="form-control @error('telegram_bot_token') is-invalid @enderror" placeholder="{{ $telegram->hasToken() ? '•••••••••••• saved' : 'Not configured' }}" autocomplete="new-password">
+                    @error('telegram_bot_token')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-md-6">
+                    <label for="telegramChatId" class="form-label small">Chat ID</label>
+                    <input type="text" id="telegramChatId" name="telegram_chat_id" class="form-control @error('telegram_chat_id') is-invalid @enderror" value="{{ old('telegram_chat_id') }}" placeholder="{{ $settings['telegram.chat_id'] ?: ($telegram->configured() ? 'Set in .env' : 'Not configured') }}" autocomplete="off">
+                    @error('telegram_chat_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+            </div>
+            <button type="submit" form="telegramTestForm" class="btn btn-sm btn-outline-secondary mt-3" @disabled(! $telegram->hasToken())>{{ $telegram->hasToken() && ! $telegram->configured() ? 'Find chat ID' : 'Send test alert' }}</button>
+            <span class="form-text ms-2">Uses the saved values, so save first.</span>
+        </div>
+
+        <div class="table-admin p-4 mb-3">
             <h6 class="mb-3"><i class="bi bi-credit-card-2-front me-2 text-accent"></i>Stripe</h6>
             <div class="row g-3">
                 <div class="col-md-6">
@@ -291,6 +333,10 @@
             <button type="submit" class="btn btn-outline-secondary btn-sm">Push existing products &amp; variants to the Sheet now</button>
         </form>
     </div>
+
+    <form id="telegramTestForm" action="{{ route('admin.settings-gateways.telegram-test') }}" method="POST">
+        @csrf
+    </form>
 
     <form id="aliexpressDisconnectForm" action="{{ route('admin.aliexpress.disconnect') }}" method="POST" onsubmit="return confirm('Disconnect AliExpress? Orders won\'t be placed or tracked there until you connect again.')">
         @csrf

@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
 use App\Models\AuditLog;
+use App\Services\Alerts\TelegramClient;
 use App\Services\Payment\StripePaymentMethodsService;
 use App\Services\Payment\StripePaymentService;
+use App\Services\SiteAddress;
 use App\Services\Vendor\AliExpressService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +23,7 @@ class SettingsController extends Controller
      * @var array<int, string>
      */
     private const KEYS = [
+        SiteAddress::SETTING, 'telegram.bot_token', 'telegram.chat_id',
         'stripe.key', 'stripe.secret', 'stripe.webhook_secret',
         'printful.api_key', 'printful.store_id',
         'cj.api_key', 'cj.logistic_name', 'cj.from_country_code',
@@ -34,17 +37,20 @@ class SettingsController extends Controller
         'aliexpress.app_key', 'aliexpress.app_secret', 'aliexpress.logistics_service_name',
     ];
 
-    public function index(AliExpressService $aliExpress, StripePaymentMethodsService $paymentMethods): View
+    public function index(AliExpressService $aliExpress, StripePaymentMethodsService $paymentMethods, TelegramClient $telegram): View
     {
         $settings = collect(self::KEYS)->mapWithKeys(fn ($key) => [$key => AppSetting::get($key)]);
         $aliExpressConnection = $aliExpress->connectionStatus();
 
-        return view('admin.settings-gateways.index', compact('settings', 'aliExpressConnection', 'paymentMethods'));
+        return view('admin.settings-gateways.index', compact('settings', 'aliExpressConnection', 'paymentMethods', 'telegram'));
     }
 
     public function update(Request $request, StripePaymentMethodsService $paymentMethods): RedirectResponse
     {
         $validated = $request->validate([
+            'store_url' => ['nullable', 'url:https', 'regex:~^https://[^/?#]+/?$~', 'max:255'],
+            'telegram_bot_token' => ['nullable', 'regex:/^\d+:[\w-]+$/', 'max:255'],
+            'telegram_chat_id' => ['nullable', 'regex:/^(-?\d+|@\w+)$/', 'max:100'],
             'stripe_key' => ['nullable', 'string', 'max:255'],
             'stripe_secret' => ['nullable', 'string', 'max:255'],
             'stripe_webhook_secret' => ['nullable', 'string', 'max:255'],
@@ -82,11 +88,22 @@ class SettingsController extends Controller
             'aliexpress_app_key' => ['nullable', 'string', 'max:64'],
             'aliexpress_app_secret' => ['nullable', 'string', 'max:255'],
             'aliexpress_logistics_service_name' => ['nullable', 'string', 'max:100'],
+        ], [
+            'store_url' => 'Enter only the https:// address of the store, such as https://example.com.',
+            'telegram_bot_token' => 'That doesn\'t look like a bot token. Copy it from BotFather, e.g. 123456789:AbC...',
+            'telegram_chat_id' => 'A chat ID is a number, e.g. 123456789, or -100... for a group.',
         ]);
+
+        if (filled($validated['store_url'] ?? null)) {
+            $validated['store_url'] = rtrim($validated['store_url'], '/');
+        }
 
         $changed = [];
 
         $map = [
+            'store_url' => SiteAddress::SETTING,
+            'telegram_bot_token' => 'telegram.bot_token',
+            'telegram_chat_id' => 'telegram.chat_id',
             'stripe_key' => 'stripe.key',
             'stripe_secret' => 'stripe.secret',
             'stripe_webhook_secret' => 'stripe.webhook_secret',
@@ -149,6 +166,32 @@ class SettingsController extends Controller
         }
 
         return back()->with('status', $changed ? 'Gateway settings updated.' : 'No changes submitted.');
+    }
+
+    /**
+     * Sends a test alert, or helps find the chat ID while none is saved.
+     */
+    public function testTelegram(TelegramClient $telegram): RedirectResponse
+    {
+        if (! $telegram->hasToken()) {
+            return back()->withErrors(['telegram' => 'Save the bot token first.']);
+        }
+
+        try {
+            if ($telegram->configured()) {
+                $telegram->sendTest();
+
+                return back()->with('status', 'Test alert sent. Check Telegram.');
+            }
+
+            $chats = $telegram->recentChats();
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['telegram' => $e->getMessage()]);
+        }
+
+        return $chats === []
+            ? back()->withErrors(['telegram' => 'No chats found. Send your bot a message in Telegram, then try again.'])
+            : back()->with('telegramChats', $chats);
     }
 
     public function refreshPaymentIcons(StripePaymentService $stripe, StripePaymentMethodsService $paymentMethods): RedirectResponse

@@ -3,6 +3,7 @@
 namespace App\Services\Payment;
 
 use App\Models\AppSetting;
+use App\Services\SiteAddress;
 use Stripe\Exception\ApiErrorException;
 use Stripe\PaymentMethodConfiguration;
 use Stripe\StripeClient;
@@ -47,7 +48,7 @@ class StripePaymentMethodsService
     /** The domain to register in Stripe. */
     public function domain(): string
     {
-        return (string) parse_url((string) config('app.url'), PHP_URL_HOST);
+        return (string) parse_url(SiteAddress::url(), PHP_URL_HOST);
     }
 
     /**
