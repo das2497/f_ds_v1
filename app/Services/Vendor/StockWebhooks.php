@@ -10,7 +10,9 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * Has CJ and Printful tell this site when a product's stock changes.
+ * Has vendors tell this site when a product's stock changes. CJ and Printful
+ * are set up through their APIs; AliExpress only in its App Console, where
+ * an admin enters callbackUrl() by hand.
  */
 class StockWebhooks
 {
@@ -25,11 +27,20 @@ class StockWebhooks
 
     /**
      * Part of the callback address, since Printful doesn't sign its
-     * messages. Null until the webhooks are first registered.
+     * messages and AliExpress's signature isn't relied on. Null until the webhooks are first registered.
      */
     public static function token(): ?string
     {
         return AppSetting::get(self::TOKEN_SETTING) ?: null;
+    }
+
+    public static function callbackUrl(string $vendor): string
+    {
+        if (self::token() === null) {
+            AppSetting::set(self::TOKEN_SETTING, Str::random(40));
+        }
+
+        return route('api.vendor-stock.webhook', ['vendor' => $vendor, 'token' => self::token()]);
     }
 
     /**
@@ -46,11 +57,7 @@ class StockWebhooks
             return null;
         }
 
-        if (self::token() === null) {
-            AppSetting::set(self::TOKEN_SETTING, Str::random(40));
-        }
-
-        $url = route('api.vendor-stock.webhook', ['vendor' => $vendor, 'token' => self::token()]);
+        $url = self::callbackUrl($vendor);
         $externalIds = $this->watchedProducts($vendor)
             ->with('vendorProductCandidate')
             ->orderByDesc('is_active')
@@ -84,15 +91,35 @@ class StockWebhooks
     }
 
     /**
+     * Products with this AliExpress listing, as their primary or a backup.
+     * Listings are recorded by a product's first stock check.
+     *
+     * @return Builder<Product>
+     */
+    public function watchedAliExpressProducts(string $externalId): Builder
+    {
+        return $this->watched('aliexpress')
+            ->whereHas('sources', fn (Builder $source) => $source->where('external_id', $externalId));
+    }
+
+    /**
      * Products on sale, or waiting to be available again.
      *
+     * @return Builder<Product>
+     */
+    private function watched(string $vendor): Builder
+    {
+        return Product::where('source_vendor', $vendor)
+            ->where(fn (Builder $query) => $query->where('is_active', true)->orWhereNotNull('auto_deactivated_reason'));
+    }
+
+    /**
      * @param  list<string>|null  $externalIds
      * @return Builder<Product>
      */
     public function watchedProducts(string $vendor, ?array $externalIds = null): Builder
     {
-        return Product::where('source_vendor', $vendor)
-            ->where(fn (Builder $query) => $query->where('is_active', true)->orWhereNotNull('auto_deactivated_reason'))
+        return $this->watched($vendor)
             ->whereHas('vendorProductCandidate', fn (Builder $candidate) => $candidate
                 ->where('vendor', $vendor)
                 ->where('vendor_external_id', '!=', '')

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\ProductStockMonitor;
 use App\Services\Vendor\StockWebhooks;
 use Illuminate\Console\Attributes\Description;
@@ -20,7 +21,7 @@ use Illuminate\Support\Str;
 #[Description('Ask CJ and Printful to report stock changes to this site as they happen.')]
 class RegisterStockWebhooks extends Command
 {
-    public function handle(StockWebhooks $webhooks): int
+    public function handle(StockWebhooks $webhooks, AliExpressService $aliExpress): int
     {
         if ($this->option('renew') && StockWebhooks::token() === null) {
             return self::SUCCESS;
@@ -49,6 +50,11 @@ class RegisterStockWebhooks extends Command
                 $this->error("{$label}: {$e->getMessage()}");
                 Log::warning('Stock webhook registration failed', ['vendor' => $vendor, 'message' => Str::limit($e->getMessage(), 500)]);
             }
+        }
+
+        if (! $this->option('renew') && $aliExpress->configured()) {
+            $this->info('AliExpress: enter this address under App Console > Webhooks, with message types 51, 53 and 61. Keep it private.');
+            $this->line(StockWebhooks::callbackUrl('aliexpress'));
         }
 
         return $failed ? self::FAILURE : self::SUCCESS;

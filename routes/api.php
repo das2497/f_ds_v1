@@ -11,7 +11,7 @@ Route::post('/sheet-sync/webhook', [SheetWebhookController::class, 'handle'])
     ->name('api.sheet-sync.webhook');
 
 Route::post('/vendor-stock/{vendor}/{token}', [VendorStockWebhookController::class, 'handle'])
-    ->whereIn('vendor', StockWebhooks::VENDORS)
+    ->whereIn('vendor', [...StockWebhooks::VENDORS, 'aliexpress'])
     ->name('api.vendor-stock.webhook');
 
 Route::post('/aliexpress/products', [AliExpressImportController::class, 'store'])

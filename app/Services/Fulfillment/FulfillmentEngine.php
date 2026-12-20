@@ -162,33 +162,43 @@ class FulfillmentEngine
             ->limit($limit)
             ->get()
             ->each(function (VendorOrder $vendorOrder) use (&$updated) {
-                $service = match ($vendorOrder->vendor) {
-                    'printful' => $this->printful,
-                    'cj' => $this->cj,
-                    'aliexpress' => $this->aliExpress,
-                    default => null,
-                };
-
-                $vendorOrder->update(['tracking_synced_at' => now()]);
-
-                if (! $service || ! $service->configured()) {
-                    return;
-                }
-
-                try {
-                    $tracking = $service->getTracking($vendorOrder->internal_reference, $vendorOrder->vendor_external_order_id);
-                } catch (\Throwable $e) {
-                    Log::warning('Tracking sync failed', ['vendor_order_id' => $vendorOrder->id, 'message' => $e->getMessage()]);
-
-                    return;
-                }
-
-                if ($tracking !== null && $this->recordTracking($vendorOrder, $tracking)) {
+                if ($this->refreshVendorOrder($vendorOrder)) {
                     $updated++;
                 }
             });
 
         return $updated;
+    }
+
+    /**
+     * Asks the vendor for one order's status and tracking.
+     *
+     * @return bool whether anything changed
+     */
+    public function refreshVendorOrder(VendorOrder $vendorOrder): bool
+    {
+        $service = match ($vendorOrder->vendor) {
+            'printful' => $this->printful,
+            'cj' => $this->cj,
+            'aliexpress' => $this->aliExpress,
+            default => null,
+        };
+
+        $vendorOrder->update(['tracking_synced_at' => now()]);
+
+        if (! $service || ! $service->configured()) {
+            return false;
+        }
+
+        try {
+            $tracking = $service->getTracking($vendorOrder->internal_reference, $vendorOrder->vendor_external_order_id);
+        } catch (\Throwable $e) {
+            Log::warning('Tracking sync failed', ['vendor_order_id' => $vendorOrder->id, 'message' => $e->getMessage()]);
+
+            return false;
+        }
+
+        return $tracking !== null && $this->recordTracking($vendorOrder, $tracking);
     }
 
     /**

@@ -3,10 +3,14 @@
 namespace Tests\Feature;
 
 use App\Jobs\RecheckProductStock;
+use App\Jobs\RefreshVendorOrder;
 use App\Jobs\SendTelegramAlert;
 use App\Models\AppSetting;
+use App\Models\Order;
 use App\Models\Product;
+use App\Models\VendorOrder;
 use App\Models\VendorProductCandidate;
+use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\CJService;
 use App\Services\Vendor\StockWebhooks;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -224,6 +228,89 @@ class VendorStockWebhookTest extends TestCase
 
         $this->assertNull(StockWebhooks::token());
         Http::assertNothingSent();
+    }
+
+    private function aliExpressSends(int $type, array $data): TestResponse
+    {
+        return $this->postJson(route('api.vendor-stock.webhook', ['aliexpress', 'secret']), [
+            'seller_id' => '1', 'message_type' => $type, 'data' => $data, 'timestamp' => 1640966400, 'site' => 'ae_global',
+        ]);
+    }
+
+    private function aliExpressOrder(string $externalIds): VendorOrder
+    {
+        $order = Order::create([
+            'order_number' => 'SHB-'.md5($externalIds), 'email' => 'jane@example.com', 'shipping_name' => 'Jane Doe',
+            'shipping_address_line1' => '123 Main St', 'shipping_city' => 'Austin', 'shipping_state' => 'TX',
+            'shipping_zip' => '78701', 'shipping_country' => 'US', 'shipping_method' => 'standard',
+            'subtotal' => 50, 'shipping_total' => 0, 'tax_total' => 0, 'total' => 50, 'currency' => 'USD', 'status' => 'paid',
+        ]);
+
+        return VendorOrder::create([
+            'order_id' => $order->id, 'vendor' => 'aliexpress', 'internal_reference' => $order->order_number.'-ae',
+            'vendor_external_order_id' => $externalIds, 'status' => 'submitted', 'submitted_at' => now(), 'vendor_status' => 'PLACE_ORDER_SUCCESS',
+        ]);
+    }
+
+    public function test_an_aliexpress_product_message_checks_products_using_that_listing(): void
+    {
+        $primary = $this->product('aliexpress', '500');
+        $primary->sources()->create(['vendor' => 'aliexpress', 'url' => 'https://www.aliexpress.com/item/500.html', 'external_id' => '500', 'priority' => 1]);
+        $backup = $this->product('aliexpress', '600');
+        $backup->sources()->create(['vendor' => 'aliexpress', 'url' => 'https://www.aliexpress.com/item/500.html', 'external_id' => '500', 'priority' => 2]);
+        $this->product('aliexpress', '700');
+
+        $this->aliExpressSends(61, ['item_id' => 500, 'country_code' => 'FR', 'update_event' => 'OUT_OF_STOCK'])->assertOk();
+        Queue::assertNothingPushed();
+
+        $this->aliExpressSends(61, ['item_id' => 500, 'country_code' => 'US', 'update_event' => 'OUT_OF_STOCK'])->assertOk();
+        $this->assertRechecked($primary, $backup);
+    }
+
+    public function test_an_aliexpress_order_message_refreshes_exactly_that_order(): void
+    {
+        $split = $this->aliExpressOrder('8100,8200');
+        $this->aliExpressOrder('82001');
+
+        $this->aliExpressSends(53, ['buyerId' => 1, 'orderId' => 8200, 'orderStatus' => 1, 'payStatus' => 1])->assertOk();
+
+        $this->assertSame([$split->id], Queue::pushed(RefreshVendorOrder::class)->pluck('vendorOrderId')->all());
+    }
+
+    public function test_other_aliexpress_messages_are_accepted_and_ignored(): void
+    {
+        $this->aliExpressOrder('8200');
+
+        $this->aliExpressSends(1, ['orderId' => 8200])->assertOk();
+        $this->aliExpressSends(53, [])->assertOk();
+        $this->postJson(route('api.vendor-stock.webhook', ['aliexpress', 'secret']))->assertOk();
+        $this->postJson(route('api.vendor-stock.webhook', ['aliexpress', 'wrong']))->assertNotFound();
+
+        Queue::assertNothingPushed();
+    }
+
+    public function test_refreshing_an_order_reads_its_status_from_aliexpress(): void
+    {
+        $vendorOrder = $this->aliExpressOrder('8200');
+        $this->partialMock(AliExpressService::class, function ($mock) {
+            $mock->shouldReceive('configured')->andReturn(true);
+            $mock->shouldReceive('getTracking')->once()->andReturn(['vendor_status' => 'IN_CANCEL']);
+        });
+
+        app()->call([new RefreshVendorOrder($vendorOrder->id), 'handle']);
+
+        $this->assertSame('IN_CANCEL', $vendorOrder->fresh()->vendor_status);
+        Queue::assertPushed(fn (SendTelegramAlert $job) => str_contains($job->html, 'Cancelled or closed at AliExpress'));
+    }
+
+    public function test_the_command_shows_the_address_to_enter_at_aliexpress(): void
+    {
+        $this->usePublicAddress();
+        $this->partialMock(AliExpressService::class, fn ($mock) => $mock->shouldReceive('configured')->andReturn(true));
+
+        $this->artisan('app:register-stock-webhooks')
+            ->expectsOutputToContain('https://shop.example/api/vendor-stock/aliexpress/secret')
+            ->assertSuccessful();
     }
 
     private function usePublicAddress(): void
