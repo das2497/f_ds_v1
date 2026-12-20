@@ -19,7 +19,7 @@ class ProductStoryTemplateController extends Controller
     {
         return view('admin.product-story.edit', [
             'template' => ProductStory::template(),
-            'example' => Product::where('is_active', true)->where('is_customizable', false)->whereNotNull('story_sections')->latest('updated_at')->first(),
+            'example' => Product::where('is_active', true)->where('is_customizable', false)->whereNotNull('page_sections')->latest('updated_at')->first(),
         ]);
     }
 

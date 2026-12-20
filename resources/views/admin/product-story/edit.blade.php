@@ -7,9 +7,9 @@
     @endif
 
     <div class="card-surface p-3 mb-3 small text-muted-slate">
-        <p class="mb-2">One design for the sections under every product's details, above "You May Also Like". The words come from each product's <strong>Page Sections</strong> fields, which "Write with AI" also fills in. Products without any show nothing here.</p>
+        <p class="mb-2">One design for the sections under every product's details, above "You May Also Like". The words come from each product's <strong>Page Sections</strong> editor, which "Write with AI" also fills in. Products without any show nothing here.</p>
         <p class="mb-2">The HTML is repeated for each section. These are replaced with the product's own content:
-            @foreach (['heading', 'text', 'icon', 'image', 'product', 'number'] as $placeholder)
+            @foreach (['heading', 'text', 'icon', 'image', 'image_alt', 'product', 'number'] as $placeholder)
                 <code>{{ '{'.'{'.$placeholder.'}'.'}' }}</code>
             @endforeach
         </p>

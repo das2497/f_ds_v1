@@ -12,6 +12,8 @@ const KEPT_ATTRIBUTES = {
     th: ['colspan', 'rowspan'],
 };
 const EFFECT_CLASSES = ['rte-fade-up', 'rte-zoom-in', 'rte-bounce', 'rte-wiggle', 'rte-card', 'rte-banner'];
+// A page section's icon, kept on its heading.
+const ICON_CLASS = /^bi-[\w-]+$/;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const SAFE_LINK = /^(https?:\/\/|mailto:|tel:|\/|#)/i;
@@ -48,6 +50,9 @@ function cleanHtml(html, keepStyles) {
         const isBold = weight === 'bold' || parseInt(weight, 10) >= 600;
         const isItalic = el.style.fontStyle === 'italic';
         const effects = keepStyles ? EFFECT_CLASSES.filter((name) => el.classList.contains(name)) : [];
+        if (keepStyles && /^h[123]$/.test(tag)) {
+            effects.push(...Array.from(el.classList).filter((name) => ICON_CLASS.test(name)));
+        }
 
         Array.from(el.attributes).forEach((attribute) => {
             const isKept = (KEPT_ATTRIBUTES[tag] || []).includes(attribute.name) || (keepStyles && attribute.name === 'style');
@@ -97,6 +102,7 @@ function setupEditor(wrap) {
     const message = find('[data-rte-message]');
     const count = find('[data-rte-count]');
     const blockSelect = find('[data-rte-block]');
+    const iconSelect = find('[data-rte-icon]');
     const fileInput = find('[data-rte-image-file]');
     const altInput = find('[data-rte-image-alt]');
     const linkInput = find('[data-rte-link-url]');
@@ -221,6 +227,9 @@ function setupEditor(wrap) {
 
         const block = closest('h3,h4,h5,blockquote');
         blockSelect.value = block ? block.tagName.toLowerCase() : 'p';
+        if (iconSelect) {
+            iconSelect.value = (block && Array.from(block.classList).find((name) => ICON_CLASS.test(name))) || '';
+        }
 
         if (selectedImage) {
             wrap.querySelectorAll('[data-rte-image-align]').forEach((button) => {
@@ -290,6 +299,37 @@ function setupEditor(wrap) {
                 }
             });
         });
+        record();
+    }
+
+    function applyIcon(icon) {
+        const heading = closest('h3');
+        if (!heading) {
+            showMessage('Click a section\'s heading first, then pick its icon.', true);
+            return;
+        }
+
+        showMessage('');
+        record();
+        heading.classList.remove(...Array.from(heading.classList).filter((name) => ICON_CLASS.test(name)));
+        if (icon) {
+            heading.classList.add(icon);
+        }
+        if (!heading.className) {
+            heading.removeAttribute('class');
+        }
+        record();
+        refreshState();
+    }
+
+    function addSection() {
+        record();
+        surface.insertAdjacentHTML('beforeend', find('[data-rte-section]').dataset.rteSection);
+        const heading = surface.querySelector(':scope > h3:last-of-type');
+        const range = document.createRange();
+        range.selectNodeContents(heading);
+        applyRange(range);
+        heading.scrollIntoView({ block: 'nearest' });
         record();
     }
 
@@ -667,6 +707,7 @@ function setupEditor(wrap) {
             record();
         },
         code: toggleCodeView,
+        section: addSection,
         fullscreen: () => toggleFullscreen(),
         'link-apply': applyLink,
         'link-remove': removeLink,
@@ -712,6 +753,8 @@ function setupEditor(wrap) {
     });
 
     blockSelect.addEventListener('change', () => exec('formatBlock', blockSelect.value));
+
+    iconSelect?.addEventListener('change', () => applyIcon(iconSelect.value));
 
     find('[data-rte-line-spacing]').addEventListener('change', (event) => {
         if (event.target.value) {

@@ -34,7 +34,7 @@
     "src": "node_modules/bootstrap-icons/font/fonts/bootstrap-icons.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-D89WXh9h.css",
+    "file": "assets/app-CatDcSQX.css",
     "name": "app",
     "names": [
       "app.css"
@@ -131,7 +131,7 @@
     ]
   },
   "resources/js/rich-text-editor.js": {
-    "file": "assets/rich-text-editor-BaPmfRuy.js",
+    "file": "assets/rich-text-editor-UJZjRMIq.js",
     "name": "rich-text-editor",
     "src": "resources/js/rich-text-editor.js",
     "isEntry": true

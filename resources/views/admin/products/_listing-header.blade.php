@@ -22,17 +22,11 @@
                 return Array.from(form.querySelectorAll('[name^="highlights["]'));
             }
 
-            function storyFields(name) {
-                return Array.from(form.querySelectorAll('[name^="story_sections["][name$="[' + name + ']"]'));
-            }
-
             function read() {
                 var values = {
                     description: form.elements.description.value,
                     highlights: highlightFields().map(function (field) { return field.value; }),
-                    story_sections: storyFields('heading').map(function (field, i) {
-                        return { icon: storyFields('icon')[i].value, heading: field.value, text: storyFields('text')[i].value };
-                    }),
+                    page_sections: form.elements.page_sections.value,
                 };
                 fieldNames.forEach(function (name) { values[name] = form.elements[name].value; });
                 return values;
@@ -44,13 +38,9 @@
                     form.elements[name].dispatchEvent(new Event('input', { bubbles: true }));
                 });
                 highlightFields().forEach(function (field, i) { field.value = values.highlights[i] || ''; });
-                ['icon', 'heading', 'text'].forEach(function (name) {
-                    storyFields(name).forEach(function (field, i) {
-                        var section = values.story_sections[i];
-                        field.value = section ? section[name] : (name === 'icon' ? field.options[0].value : '');
-                    });
+                ['description', 'page_sections'].forEach(function (name) {
+                    form.elements[name].closest('[data-rich-text-editor]').dispatchEvent(new CustomEvent('rte:set-html', { detail: values[name] }));
                 });
-                form.querySelector('[data-rich-text-editor]').dispatchEvent(new CustomEvent('rte:set-html', { detail: values.description }));
             }
 
             // What the unsaved form adds to the vendor's data: which product

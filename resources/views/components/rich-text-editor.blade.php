@@ -1,4 +1,4 @@
-@props(['name', 'id' => null, 'rows' => 5, 'placeholder' => ''])
+@props(['name', 'id' => null, 'rows' => 5, 'placeholder' => '', 'icons' => [], 'section' => null])
 
 @php
     $id = $id ?? $name.'Field';
@@ -18,6 +18,17 @@
             <option value="h5">Small heading</option>
             <option value="blockquote">Quote</option>
         </select>
+        @if ($icons)
+            <select class="rich-text-editor__select" data-rte-icon title="Icon of the heading you clicked" aria-label="Heading icon">
+                <option value="">Icon</option>
+                @foreach ($icons as $icon)
+                    <option value="bi-{{ $icon }}">{{ Str::headline($icon) }}</option>
+                @endforeach
+            </select>
+        @endif
+        @if ($section)
+            <button type="button" class="rich-text-editor__btn" data-rte-action="section" data-rte-section="{{ $section }}" title="Add a section"><i class="bi bi-plus-square"></i></button>
+        @endif
         <span class="rich-text-editor__divider"></span>
         <button type="button" class="rich-text-editor__btn" data-rte-command="bold" title="Bold (Ctrl+B)"><i class="bi bi-type-bold"></i></button>
         <button type="button" class="rich-text-editor__btn" data-rte-command="italic" title="Italic (Ctrl+I)"><i class="bi bi-type-italic"></i></button>

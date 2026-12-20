@@ -1,12 +1,12 @@
 <section class="story">
   <div class="story__inner">
     <div class="story__media">
-      <img src="{{image}}" alt="{{product}}" loading="lazy" decoding="async">
+      <img src="{{image}}" alt="{{image_alt}}" loading="lazy" decoding="async">
     </div>
     <div class="story__copy">
       <i class="bi {{icon}} story__icon" aria-hidden="true"></i>
       <h2 class="story__heading">{{heading}}</h2>
-      <p class="story__text">{{text}}</p>
+      <div class="story__text rich-content vendor-description">{{text}}</div>
       <button type="submit" form="addToCartForm" name="redirect_to" value="checkout" class="story__button" data-buy-button>
         Buy It Now <i class="bi bi-arrow-right" aria-hidden="true"></i>
       </button>

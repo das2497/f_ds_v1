@@ -1350,6 +1350,7 @@ body {
 .rich-content li { margin-bottom: 0.4rem; }
 .rich-content h3, .rich-content h4, .rich-content h5 { margin: 1.25rem 0 0.5rem; color: var(--color-heading); font-weight: 700; line-height: 1.3; }
 .rich-content h3 { font-size: 1.25rem; }
+.rich-content h3[class*="bi-"]::before { margin-right: 0.5rem; color: var(--color-accent); }
 .rich-content h4 { font-size: 1.08rem; }
 .rich-content h5 { font-size: 0.95rem; }
 .rich-content > :first-child { margin-top: 0; }

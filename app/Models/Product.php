@@ -16,7 +16,7 @@ use Illuminate\Support\Collection;
 
 #[Fillable([
     'category_id', 'subcategory_id', 'vendor_product_candidate_id', 'source_vendor', 'source_url',
-    'title', 'slug', 'description', 'short_description', 'highlights', 'story_sections', 'meta_title', 'meta_description', 'price', 'compare_at_price', 'images', 'video_path', 'is_active',
+    'title', 'slug', 'description', 'short_description', 'highlights', 'page_sections', 'meta_title', 'meta_description', 'price', 'compare_at_price', 'images', 'video_path', 'is_active',
     'is_customizable', 'auto_deactivated_reason', 'auto_deactivated_at', 'stock_checked_at', 'stock_attempted_at',
     'stock_check_error', 'source_missing_since',
 ])]
@@ -29,7 +29,6 @@ class Product extends Model
             'compare_at_price' => 'decimal:2',
             'images' => 'array',
             'highlights' => 'array',
-            'story_sections' => 'array',
             'is_active' => 'boolean',
             'is_customizable' => 'boolean',
             'auto_deactivated_at' => 'datetime',

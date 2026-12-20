@@ -1,7 +1,7 @@
 /* Each section has its own colors. --next is the color the wave flows into. */
-.story { --bg: #ead9f5; --ink: #3b0764; --button: #6b00b3; --next: #dbeafe; background: var(--bg); color: #333; }
-.story:nth-child(2) { --bg: #dbeafe; --ink: #1e3a8a; --button: #1d4ed8; --next: #dcfce7; }
-.story:nth-child(3) { --bg: #dcfce7; --ink: #14532d; --button: #166534; }
+.story { --bg: #ead9f5; --ink: #3b0764; --button: #6b00b3; --next: #dbeafe; --color-heading: var(--ink); background: var(--bg); color: #333; }
+.story:nth-child(3n+2) { --bg: #dbeafe; --ink: #1e3a8a; --button: #1d4ed8; --next: #dcfce7; }
+.story:nth-child(3n) { --bg: #dcfce7; --ink: #14532d; --button: #166534; --next: #ead9f5; }
 .story:last-child { --next: var(--color-bg); }
 
 .story__inner { display: grid; grid-template-columns: 1fr 1fr; gap: 50px; align-items: center; max-width: 1150px; margin: 0 auto; padding: 64px 24px 48px; }
@@ -9,6 +9,7 @@
 .story__media img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #fff; }
 .story__icon { display: block; margin-bottom: 16px; font-size: 2.2rem; line-height: 1; color: var(--ink); }
 .story .story__heading { margin: 0 0 18px; font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.25; color: var(--ink); }
+.story__heading:empty { display: none; }
 .story__text { margin: 0 0 24px; font-size: 1rem; line-height: 1.6; }
 .story__button { width: 100%; padding: 15px 20px; border: 0; border-radius: 8px; background: var(--button); color: #fff; font-weight: 700; text-transform: uppercase; }
 .story__button:hover { filter: brightness(1.15); }

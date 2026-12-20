@@ -143,7 +143,7 @@ class ProductAiListingTest extends TestCase
         $this->fakeApis([
             'title' => 'USB LED Strip Light',
             'intro' => 'Soft, even light.',
-            'story_sections' => [
+            'page_sections' => [
                 ['icon' => 'brightness-high', 'heading' => 'Light <b>Without</b> Dark Spots', 'text' => 'Glows evenly for 12 hours.'],
                 'junk',
                 ['icon' => 'made-up', 'heading' => 'Slim Enough to Hide', 'text' => 'Only 8mm wide.'],
@@ -153,10 +153,8 @@ class ProductAiListingTest extends TestCase
         ]);
 
         $this->write($this->product())->assertOk()
-            ->assertJsonPath('listing.story_sections', [
-                ['icon' => 'brightness-high', 'heading' => 'Light Without Dark Spots', 'text' => 'Glows evenly for 12 hours.'],
-                ['icon' => 'stars', 'heading' => 'Slim Enough to Hide', 'text' => 'Only 8mm wide.'],
-            ])
+            ->assertJsonPath('listing.page_sections', '<h3 class="bi-brightness-high">Light Without Dark Spots</h3><p>Glows evenly for 12 hours.</p>'
+                .'<h3 class="bi-stars">Slim Enough to Hide</h3><p>Only 8mm wide.</p>')
             ->assertJsonPath('unverified_numbers', ['12']);
     }
 

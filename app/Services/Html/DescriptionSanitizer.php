@@ -221,6 +221,10 @@ class DescriptionSanitizer
         $attributes = [];
 
         $allowedClasses = in_array($tag, ['img', 'table'], true) ? [...self::RICH_CLASSES, ...self::EFFECT_CLASSES] : self::EFFECT_CLASSES;
+        // A page section's icon sits on its heading.
+        if ($tag === 'h3') {
+            $allowedClasses = [...$allowedClasses, ...array_map(fn (string $icon) => "bi-{$icon}", ProductStory::ICONS)];
+        }
         $classes = array_intersect(preg_split('/\s+/', $element->getAttribute('class')) ?: [], $allowedClasses);
         if ($classes !== []) {
             $attributes['class'] = implode(' ', $classes);

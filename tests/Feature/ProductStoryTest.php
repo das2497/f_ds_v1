@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Html\ProductStory;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class ProductStoryTest extends TestCase
@@ -35,49 +36,48 @@ class ProductStoryTest extends TestCase
         return $product;
     }
 
-    /**
-     * @param  array<int, array<string, string>>  $sections
-     * @return array<string, mixed>
-     */
-    private function payload(Product $product, array $sections): array
+    private function save(Product $product, string $pageSections): TestResponse
     {
-        return ['title' => $product->title, 'slug' => $product->slug, 'category_id' => $product->category_id, 'price' => 40, 'is_active' => '1', 'keep_images' => $product->images, 'story_sections' => $sections];
+        return $this->actingAs($this->userWithRole('admin'))->put(route('admin.products.update', $product), [
+            'title' => $product->title, 'slug' => $product->slug, 'category_id' => $product->category_id, 'price' => 40,
+            'is_active' => '1', 'keep_images' => $product->images, 'page_sections' => $pageSections,
+        ]);
     }
 
-    public function test_saved_sections_are_shown_escaped_with_the_products_photos(): void
+    public function test_each_heading_becomes_a_section_with_its_rich_text_icon_and_photo(): void
     {
         $product = $this->product();
 
-        $this->actingAs($this->userWithRole('admin'))->put(route('admin.products.update', $product), $this->payload($product, [
-            ['icon' => 'droplet', 'heading' => 'Tidy  counters', 'text' => 'Catches <b>every</b> drop.'],
-            ['icon' => 'stars', 'heading' => '', 'text' => ''],
-            ['icon' => 'heart', 'heading' => '{{text}}', 'text' => 'Easy to love.'],
-        ]))->assertSessionHasNoErrors();
+        $this->save($product, '<h3 class="bi-droplet evil">Tidy counters</h3><p>Catches <strong>every</strong> drop.<script>alert(1)</script></p><ul><li>Deep groove</li></ul>'
+            .'<h3 class="bi-heart" style="color: #DC2626">Easy to love</h3><p><img src="/own.jpg" alt="Board &amp; knife"></p><p>{{heading}}</p>')->assertSessionHasNoErrors();
 
-        // MySQL reorders JSON keys, so only the content is compared.
-        $this->assertEquals([
-            ['icon' => 'droplet', 'heading' => 'Tidy counters', 'text' => 'Catches <b>every</b> drop.'],
-            ['icon' => 'heart', 'heading' => '{{text}}', 'text' => 'Easy to love.'],
-        ], $product->refresh()->story_sections);
-
-        $html = ProductStory::render($product);
+        $html = ProductStory::render($product->refresh());
         $this->assertSame(2, substr_count($html, '<section class="story">'));
         $this->assertStringContainsString('bi bi-droplet', $html);
-        $this->assertStringContainsString('src="/b.jpg"', $html);
-        $this->assertStringContainsString('Catches &lt;b&gt;every&lt;/b&gt; drop.', $html);
-        $this->assertStringContainsString('>{{text}}</h2>', $html);
+        $this->assertStringContainsString('<p>Catches <strong>every</strong> drop.</p><ul><li>Deep groove</li></ul>', $html);
+        $this->assertStringContainsString('src="/b.jpg" alt="Bamboo Board"', $html);
+        $this->assertStringContainsString('src="/own.jpg" alt="Board &amp; knife"', $html);
+        $this->assertStringContainsString('<span class="" style="display: block; color: #DC2626">Easy to love</span>', $html);
+        $this->assertStringContainsString('<p>{{heading}}</p>', $html);
+        $this->assertStringNotContainsString('alert(1)', $html);
+        $this->assertStringNotContainsString('evil', $html);
 
         $this->get(route('products.show', $product))->assertOk()->assertSee($html, false);
-        $this->get(route('admin.products.edit', $product))->assertOk()->assertSee('value="Tidy counters"', false);
     }
 
-    public function test_a_section_needs_both_a_heading_and_a_text(): void
+    public function test_the_editor_starts_with_samples_that_are_not_saved_until_changed(): void
     {
         $product = $this->product();
+        $sample = ProductStory::sampleSection();
 
-        $this->actingAs($this->userWithRole('admin'))
-            ->put(route('admin.products.update', $product), $this->payload($product, [['icon' => 'stars', 'heading' => 'Alone', 'text' => '']]))
-            ->assertSessionHasErrors('story_sections.0.text');
+        $this->save($product, $sample.'<h3 class="bi-gift">Real</h3><p>Words.</p>'.$sample)->assertSessionHasNoErrors();
+        $this->assertSame('<h3 class="bi-gift">Real</h3><p>Words.</p>', $product->refresh()->page_sections);
+
+        $this->save($product, str_repeat($sample, 3))->assertSessionHasNoErrors();
+        $this->assertNull($product->refresh()->page_sections);
+        $this->get(route('admin.products.edit', $product))->assertOk()->assertSee(str_repeat($sample, 3));
+
+        $this->save($product, str_replace('Your section heading', 'Half done', $sample))->assertSessionHasErrors('page_sections');
     }
 
     public function test_a_product_without_sections_shows_none(): void
@@ -87,7 +87,7 @@ class ProductStoryTest extends TestCase
 
     public function test_one_template_is_used_by_every_product_until_it_is_reset_or_emptied(): void
     {
-        $product = $this->product(['story_sections' => [['icon' => 'stars', 'heading' => 'Hello', 'text' => 'World']]]);
+        $product = $this->product(['page_sections' => '<h3>Hello</h3><p>World</p>']);
         $this->actingAs($this->userWithRole('admin'));
         $this->get(route('admin.product-story.edit'))->assertOk()->assertSee('{{heading}}')->assertSee(route('products.show', $product));
 
