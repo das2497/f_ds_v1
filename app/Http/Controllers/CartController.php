@@ -40,6 +40,8 @@ class CartController extends Controller
             // how canvas_json itself travels as a string) — not a nested
             // array, since the placement keys are dynamic.
             'design_data' => ['nullable', 'string'],
+        ], [
+            'product_variant_id.required' => 'Please choose an option before adding this item to your cart.',
         ]);
 
         $variant = ProductVariant::findOrFail($validated['product_variant_id']);

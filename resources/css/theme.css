@@ -1398,7 +1398,8 @@ body {
 .swatch-option.swatch-color.swatch-color--label {
   width: auto;
   height: auto;
-  min-width: 34px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 999px;
   padding: 0.4rem 0.75rem;
   font-size: 0.78rem;
@@ -1436,6 +1437,22 @@ body {
   border: 1px solid var(--color-border);
   border-radius: 10px;
 }
+/* Photo swatches wrap on wide screens; on phones they swipe sideways in one
+   row, so many colors don't push the sizes and Add to Cart down. */
+@media (max-width: 767.98px) {
+  .pdp-options-row {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    /* Room for the focus ring, which the scroll box would otherwise clip. */
+    margin: -6px;
+    padding: 6px;
+    scrollbar-width: none;
+  }
+  .pdp-options-row::-webkit-scrollbar { display: none; }
+  .pdp-options-row .swatch-option { flex: 0 0 auto; }
+}
+[data-option-group].is-missing .pdp-option-legend { color: var(--color-danger); }
+[data-option-group].is-missing .swatch-option:not(:disabled) { border-color: var(--color-danger); }
 .swatch-option.is-sold-out { opacity: 0.55; text-decoration: line-through; }
 .swatch-option:disabled {
   opacity: 0.4;

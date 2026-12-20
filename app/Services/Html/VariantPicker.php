@@ -64,12 +64,14 @@ class VariantPicker
             $rows = $rows->map(fn (array $row) => [...$row, 'size' => $row['color'], 'color' => '']);
         }
 
-        $rows = self::numberDesigns($rows);
+        // Read before the sizes are tidied, while they still match the labels.
+        $sizeHeading = self::heading($rows, 'size', 'Size');
+        $rows = self::numberDesigns(self::tidySizes($rows));
         $hasColor = ! self::isBlank($rows, 'color');
         $hasSize = ! self::isBlank($rows, 'size');
 
         $color = $hasColor ? self::colorPicker($rows, $colorHeading) : null;
-        $size = $hasSize ? self::sizePicker($rows) : null;
+        $size = $hasSize ? self::sizePicker($rows, $sizeHeading) : null;
 
         if ($color && $size && $color['heading'] === $size['heading']) {
             $size['heading'] = 'Option';
@@ -181,6 +183,31 @@ class VariantPicker
     }
 
     /**
+     * Vendors mix "XXL" with "2XL" within one product and leave stray dots
+     * on shoe sizes ("35."), which would list the same size twice. Left
+     * alone if it would make two variants of one color indistinguishable.
+     *
+     * @param  Collection<int, Row>  $rows
+     * @return Collection<int, Row>
+     */
+    private static function tidySizes(Collection $rows): Collection
+    {
+        $tidied = $rows->map(function (array $row) {
+            $size = (string) preg_replace('/^(\d+(?:\.\d+)?)\.$/', '$1', $row['size']);
+
+            if (preg_match('/^(x{2,})l$/i', $size, $match)) {
+                $size = strlen($match[1]).'XL';
+            }
+
+            return [...$row, 'size' => $size];
+        });
+
+        $countOptions = fn (Collection $rows) => $rows->unique(fn (array $row) => self::key($row['color']).'|'.self::key($row['size']))->count();
+
+        return $countOptions($tidied) === $countOptions($rows) ? $tidied : $rows;
+    }
+
+    /**
      * AliExpress sellers often give several designs the same color name
      * ("paper cups" three times, each with its own photo). Variants are
      * imported design by design, so a size coming round again within a
@@ -239,14 +266,14 @@ class VariantPicker
      * @param  Collection<int, array<string, mixed>>  $rows
      * @return Picker
      */
-    private static function sizePicker(Collection $rows): array
+    private static function sizePicker(Collection $rows, string $heading): array
     {
         // A list of initials (A–Z) has an S, M and L that aren't sizes.
         $isInitials = $rows->contains(fn (array $row) => preg_match('/^[a-z]$/i', $row['size']) && ! in_array(self::key($row['size']), ['s', 'm', 'l'], true));
         $rank = $isInitials ? [] : array_flip(self::CLOTHING_SIZES);
 
         return [
-            'heading' => self::heading($rows, 'size', 'Size'),
+            'heading' => $heading,
             'options' => $rows->groupBy(fn (array $row) => self::key($row['size']))
                 ->sort(fn (Collection $a, Collection $b) => ($rank[self::key($a[0]['size'])] ?? 99) <=> ($rank[self::key($b[0]['size'])] ?? 99)
                     ?: strnatcasecmp($a[0]['size'], $b[0]['size']))

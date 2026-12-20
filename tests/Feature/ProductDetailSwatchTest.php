@@ -167,7 +167,7 @@ class ProductDetailSwatchTest extends TestCase
         $this->assertSame(1, substr_count($html, 'data-size-key="small"'));
         $this->assertSame(1, substr_count($html, 'data-size-key="large"'));
         $response->assertSee('Color: <span data-selected-color>Grey</span>', false)
-            ->assertSee('Size: <span data-selected-size>Small</span>', false)
+            ->assertSee('Size: <span data-selected-size>Select a size</span>', false)
             ->assertSee('src="https://example.com/grey.jpg"', false);
     }
 
@@ -192,8 +192,66 @@ class ProductDetailSwatchTest extends TestCase
 
         $this->get(route('products.show', $product))
             ->assertSee('Color: <span data-selected-color>Black</span>', false)
-            ->assertSee('Size: <span data-selected-size>Large</span>', false)
+            ->assertSee('Size: <span data-selected-size>Select a size</span>', false)
             ->assertSee('aria-label="Color: Grey (sold out)"', false);
+    }
+
+    public function test_no_variant_is_preselected_when_there_are_several_sizes(): void
+    {
+        $product = $this->productWithVariants([
+            ['color' => 'Grey', 'size' => '3XL', 'price' => 20],
+            ['color' => 'Grey', 'size' => 'S', 'price' => 15],
+            ['color' => 'Black', 'size' => 'S', 'price' => 9],
+        ]);
+
+        $this->get(route('products.show', $product))->assertOk()
+            ->assertSee('id="selectedVariantId" value=""', false)
+            ->assertSee('<span data-buy-prompt >Select a size</span>', false)
+            ->assertSee('</span>From $15.00', false);
+
+        $this->post(route('cart.store'), ['product_variant_id' => ''])
+            ->assertSessionHasErrors(['product_variant_id' => 'Please choose an option before adding this item to your cart.']);
+    }
+
+    public function test_a_lone_size_is_preselected(): void
+    {
+        $product = $this->productWithVariants([
+            ['color' => 'Grey', 'size' => 'Adjustable'],
+            ['color' => 'Black', 'size' => 'Adjustable'],
+        ]);
+
+        $this->get(route('products.show', $product))->assertOk()
+            ->assertSee('Size: <span data-selected-size>Adjustable</span>', false)
+            ->assertSee('id="selectedVariantId" value="'.$product->variants()->first()->id.'"', false);
+    }
+
+    public function test_different_spellings_of_a_size_share_one_button(): void
+    {
+        $product = $this->productWithVariants([
+            ['color' => 'Pink', 'size' => 'XXL'],
+            ['color' => 'Emerald', 'size' => '2XL'],
+            ['color' => 'Pink', 'size' => '35.'],
+            ['color' => 'Emerald', 'size' => '35'],
+        ]);
+
+        $html = $this->get(route('products.show', $product))->assertOk()->getContent();
+
+        $this->assertSame(2, substr_count($html, 'data-size-key="'));
+        $this->assertStringContainsString('data-size-key="2xl"', $html);
+        $this->assertStringContainsString('data-size-key="35"', $html);
+    }
+
+    public function test_size_spellings_are_kept_when_one_color_sells_both(): void
+    {
+        $product = $this->productWithVariants([
+            ['color' => 'Yellow', 'size' => 'XXXL'],
+            ['color' => 'Yellow', 'size' => '3XL'],
+        ]);
+
+        $this->get(route('products.show', $product))->assertOk()
+            ->assertSee('data-size-key="xxxl"', false)
+            ->assertSee('data-size-key="3xl"', false)
+            ->assertDontSee('data-color-key="yellow#2"', false);
     }
 
     public function test_one_option_per_variant_is_offered_when_color_and_size_cannot_identify_a_variant(): void
@@ -259,11 +317,11 @@ class ProductDetailSwatchTest extends TestCase
         return [
             'sizes typed into the color field' => [
                 [['color' => '24 inch', 'option_label' => '24 inch'], ['color' => '18 inch', 'option_label' => '18 inch']],
-                ['Size: <span data-selected-size>24 inch</span>', 'data-size-key="18 inch"'], 'color',
+                ['Size: <span data-selected-size>Select a size</span>', 'data-size-key="24 inch"', 'data-size-key="18 inch"'], 'color',
             ],
             'size only' => [
                 [['size' => '80X120Cm', 'option_label' => '80X120Cm'], ['size' => '100X160Cm', 'option_label' => '100X160Cm']],
-                ['Size: <span data-selected-size>80X120Cm</span>'], 'color',
+                ['Size: <span data-selected-size>Select a size</span>', 'data-size-key="80x120cm"'], 'color',
             ],
             'nothing to name the variants by' => [
                 [['option_label' => 'Variant', 'image' => 'https://example.com/a.jpg'], ['option_label' => 'Variant', 'image' => 'https://example.com/a.jpg']],
@@ -275,7 +333,7 @@ class ProductDetailSwatchTest extends TestCase
             ],
             'the vendor option title is kept' => [
                 [['color' => 'Red', 'option_label' => 'Red / 10pcs (Capacity: 10pcs: 10pcs)'], ['color' => 'Red', 'option_label' => 'Red / 30pcs (Capacity: 10pcs: 30pcs)']],
-                ['Capacity: <span data-selected-size>10pcs</span>'], null,
+                ['Capacity: <span data-selected-size>Select a capacity</span>'], null,
             ],
             'the same size twice without a color' => [
                 [['size' => 'S', 'option_label' => 'Variant'], ['size' => 'S', 'option_label' => 'Variant']],

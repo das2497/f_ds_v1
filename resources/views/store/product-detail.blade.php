@@ -17,7 +17,17 @@
         'in_stock' => $v->stock_status !== 'out_of_stock',
         'price' => (float) ($v->price ?? $product->price),
     ])->values();
-    $defaultPrice = (float) ($defaultVariant?->price ?? $product->price);
+    // Where there are several sizes the shopper picks their own: one chosen
+    // for them is easily missed and ends up as a wrong-size order.
+    $mustChooseSize = $inStock && count($picker['size']['options'] ?? []) > 1;
+    $sizePrompt = $mustChooseSize
+        ? 'Select '.(preg_match('/^[aeiou]/i', $picker['size']['heading']) ? 'an ' : 'a ').mb_strtolower($picker['size']['heading'])
+        : null;
+    $pricesToChooseFrom = $mustChooseSize
+        ? $variantOptions->where('in_stock', true)->where('color_key', $defaultSelection['color_key'])->pluck('price')
+        : collect([(float) ($defaultVariant?->price ?? $product->price)]);
+    $defaultPrice = $pricesToChooseFrom->min();
+    $hasPriceRange = $pricesToChooseFrom->max() > $defaultPrice;
 
     $images = collect($product->images ?? [])->filter()->values();
     $isDiscounted = $product->compare_at_price && $product->compare_at_price > $defaultPrice;
@@ -123,7 +133,7 @@
 
       <div class="pdp-price" data-price-wrap>
         <span class="product-card__price-current" data-current-price>
-          <span class="visually-hidden">Price:</span>${{ number_format($defaultPrice, 2) }}
+          <span class="visually-hidden">Price:</span>{{ $hasPriceRange ? 'From ' : '' }}${{ number_format($defaultPrice, 2) }}
         </span>
         <span class="pdp-price__compare" data-compare-price-wrap style="{{ $isDiscounted ? '' : 'display:none' }}">
           <span class="product-card__price-original">
@@ -151,16 +161,18 @@
            #addToCartForm without needing to physically nest them inside it. --}}
       <form action="{{ route('cart.store') }}" method="POST" id="addToCartForm">
         @csrf
-        <input type="hidden" name="product_variant_id" id="selectedVariantId" value="{{ $defaultVariant?->id }}">
+        <input type="hidden" name="product_variant_id" id="selectedVariantId" value="{{ $mustChooseSize ? '' : $defaultVariant?->id }}">
 
         @foreach (['color', 'size'] as $axis)
           @continue(! $picker[$axis])
-          <fieldset class="{{ $loop->last || ! $picker['size'] ? 'mb-4' : 'mb-3' }}">
-            <legend class="small fw-semibold mb-2 pdp-option-legend">{{ $picker[$axis]['heading'] }}: <span data-selected-{{ $axis }}>{{ $defaultSelection[$axis] }}</span></legend>
-            {{-- Long text lists scroll; photo swatches are always all shown. --}}
-            <div class="d-flex flex-wrap gap-2 {{ count($picker[$axis]['options']) > 12 && collect($picker[$axis]['options'])->every(fn ($option) => ! $option['image']) ? 'pdp-options-scroll' : '' }}" data-swatch-group="{{ $axis }}">
+          @php $hasPhotos = collect($picker[$axis]['options'])->contains(fn ($option) => $option['image']); @endphp
+          <fieldset data-option-group="{{ $axis }}" class="{{ $loop->last || ! $picker['size'] ? 'mb-4' : 'mb-3' }}">
+            <legend class="small fw-semibold mb-2 pdp-option-legend">{{ $picker[$axis]['heading'] }}: <span data-selected-{{ $axis }}>{{ $axis === 'size' && $mustChooseSize ? $sizePrompt : $defaultSelection[$axis] }}</span></legend>
+            {{-- Long text lists scroll; photo swatches are all shown, or
+                 on phones sit in one row that swipes sideways. --}}
+            <div class="d-flex flex-wrap gap-2 {{ $hasPhotos ? 'pdp-options-row' : (count($picker[$axis]['options']) > 12 ? 'pdp-options-scroll' : '') }}" data-swatch-group="{{ $axis }}">
               @foreach ($picker[$axis]['options'] as $optionKey => $option)
-                @php $isSelected = (string) $optionKey === $defaultSelection[$axis.'_key']; @endphp
+                @php $isSelected = (string) $optionKey === $defaultSelection[$axis.'_key'] && ! ($axis === 'size' && $mustChooseSize); @endphp
                 <button type="button" class="swatch-option {{ $option['image'] ? 'swatch-color-image' : 'swatch-color swatch-color--label' }} @if ($isSelected) active @endif @if ($option['sold_out']) is-sold-out @endif"
                         data-{{ $axis }}-key="{{ $optionKey }}"
                         data-option-name="{{ $picker[$axis]['heading'] }}: {{ $option['label'] }}"
@@ -200,7 +212,8 @@
         @endauth
 
         <button type="submit" form="addToCartForm" class="btn btn-accent pdp-buy__submit" data-buy-button @disabled(! $inStock || ! $defaultVariant)>
-          <i class="bi bi-cart3 me-2" aria-hidden="true"></i>Add to Cart
+          <span data-buy-prompt @if (! $mustChooseSize) hidden @endif>{{ $sizePrompt }}</span>
+          <span data-buy-label @if ($mustChooseSize) hidden @endif><i class="bi bi-cart3 me-2" aria-hidden="true"></i>Add to Cart</span>
         </button>
         <button type="submit" form="addToCartForm" name="redirect_to" value="checkout" class="btn pdp-btn-outline pdp-buy__submit" data-buy-button @disabled(! $inStock || ! $defaultVariant)>
           Buy Now
@@ -374,10 +387,11 @@
     @endif
     <div class="pdp-sticky-bar__info flex-grow-1">
       <div class="small fw-semibold text-truncate">{{ $product->title }}</div>
-      <div class="product-card__price-current" data-sticky-price>${{ number_format($defaultPrice, 2) }}</div>
+      <div class="product-card__price-current" data-sticky-price>{{ $hasPriceRange ? 'From ' : '' }}${{ number_format($defaultPrice, 2) }}</div>
     </div>
     <button type="submit" form="addToCartForm" class="btn btn-accent pdp-sticky-bar__submit" data-buy-button @disabled(! $inStock || ! $defaultVariant)>
-      <i class="bi bi-cart-plus me-1" aria-hidden="true"></i> <span class="d-none d-sm-inline">Add to </span>Cart
+      <span data-buy-prompt @if (! $mustChooseSize) hidden @endif>{{ $sizePrompt }}</span>
+      <span data-buy-label @if ($mustChooseSize) hidden @endif><i class="bi bi-cart-plus me-1" aria-hidden="true"></i> <span class="d-none d-sm-inline">Add to </span>Cart</span>
     </button>
   </div>
 </div>
@@ -392,6 +406,8 @@
   (function () {
     var variants = @json($variantOptions);
     var compareAtPrice = @json($product->compare_at_price ? (float) $product->compare_at_price : null);
+    var mustChooseSize = @json($mustChooseSize);
+    var sizePrompt = @json($sizePrompt);
     var hiddenInput = document.getElementById('selectedVariantId');
     // Add to Cart, Buy Now and the sticky bar's button all submit
     // #addToCartForm via their `form` attribute from outside it.
@@ -407,26 +423,30 @@
     // Mirrors the two states the badge is initially rendered with
     // server-side, so picking a different swatch doesn't leave the badge
     // stuck on whichever variant was selected on page load.
-    function updateStockBadgeForVariant(variant) {
-      if (!variant || !stockStatusEl) return;
+    function updateStockBadge(inStock) {
+      if (!stockStatusEl) return;
 
-      stockStatusEl.innerHTML = variant.in_stock
+      stockStatusEl.innerHTML = inStock
         ? '<span class="text-success small"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> In Stock</span>'
         : '<span class="text-danger small"><i class="bi bi-x-circle-fill" aria-hidden="true"></i> Out of Stock</span>';
     }
 
     // Keeps the displayed price in sync with whichever variant is selected,
     // falling back to the product's base price for variants without their
-    // own override (see $variantOptions above).
-    function updatePriceForVariant(variant) {
-      if (!variant || !currentPriceEl) return;
-      currentPriceEl.innerHTML = '<span class="visually-hidden">Price:</span>$' + variant.price.toFixed(2);
-      if (stickyPriceEl) stickyPriceEl.textContent = '$' + variant.price.toFixed(2);
+    // own override (see $variantOptions above). Until a size is chosen it is
+    // given every variant still possible, and shows the lowest price.
+    function updatePrice(candidates) {
+      if (!candidates.length || !currentPriceEl) return;
+      var prices = candidates.map(function (v) { return v.price; });
+      var price = Math.min.apply(null, prices);
+      var text = (Math.max.apply(null, prices) > price ? 'From $' : '$') + price.toFixed(2);
+      currentPriceEl.innerHTML = '<span class="visually-hidden">Price:</span>' + text;
+      if (stickyPriceEl) stickyPriceEl.textContent = text;
 
-      var isDiscounted = compareAtPrice !== null && compareAtPrice > variant.price;
+      var isDiscounted = compareAtPrice !== null && compareAtPrice > price;
       if (comparePriceWrap) comparePriceWrap.style.display = isDiscounted ? '' : 'none';
       if (isDiscounted && percentOffEl) {
-        percentOffEl.textContent = 'SAVE ' + Math.round((1 - variant.price / compareAtPrice) * 100) + '%';
+        percentOffEl.textContent = 'SAVE ' + Math.round((1 - price / compareAtPrice) * 100) + '%';
       }
     }
 
@@ -434,6 +454,9 @@
     var sizeButtons = document.querySelectorAll('[data-size-key]');
     var selectedColorEl = document.querySelector('[data-selected-color]');
     var selectedSizeEl = document.querySelector('[data-selected-size]');
+    var sizeGroup = document.querySelector('[data-option-group="size"]');
+    var defaultVariant = variantById(@json($defaultVariant?->id));
+    var selectedColorKey = defaultVariant ? defaultVariant.color_key : '';
 
     function variantByOptions(colorKey, sizeKey) {
       return variants.find(function (v) { return v.color_key === colorKey && v.size_key === sizeKey; });
@@ -447,15 +470,16 @@
     // Separate Color / Size pickers: highlights the chosen pair and disables
     // sizes the chosen color isn't made in. Sold-out sizes stay clickable so
     // the shopper can see which one is out. Products with a single picker
-    // have a blank key for the other one.
-    function updateOptionPickers(variant) {
+    // have a blank key for the other one. `sizeKey` is null until a size is
+    // chosen.
+    function updateOptionPickers(variant, sizeKey) {
       if (selectedColorEl) selectedColorEl.textContent = variant.color;
-      if (selectedSizeEl) selectedSizeEl.textContent = variant.size;
+      if (selectedSizeEl) selectedSizeEl.textContent = sizeKey === null ? sizePrompt : variant.size;
       colorButtons.forEach(function (btn) { setActive(btn, btn.dataset.colorKey === variant.color_key); });
       sizeButtons.forEach(function (btn) {
         var match = variantByOptions(variant.color_key, btn.dataset.sizeKey);
         var soldOut = !!match && !match.in_stock;
-        setActive(btn, btn.dataset.sizeKey === variant.size_key);
+        setActive(btn, btn.dataset.sizeKey === sizeKey);
         btn.disabled = !match;
         btn.classList.toggle('is-sold-out', soldOut);
         btn.title = match ? btn.textContent.trim() : 'Not available in ' + variant.color;
@@ -463,23 +487,53 @@
       });
     }
 
+    // Swaps Add to Cart for "Select a size" while there is nothing to add.
+    function updateBuyButtons(isChosen, canBuy) {
+      submitButtons.forEach(function (btn) {
+        var prompt = btn.querySelector('[data-buy-prompt]');
+        var label = btn.querySelector('[data-buy-label]');
+        btn.disabled = !canBuy;
+        if (prompt) prompt.hidden = isChosen;
+        if (label) label.hidden = !isChosen;
+      });
+      if (sizeGroup) sizeGroup.classList.remove('is-missing');
+    }
+
     function selectVariant(variant) {
       if (!variant) return;
       hiddenInput.value = variant.id;
-      submitButtons.forEach(function (btn) { btn.disabled = !variant.in_stock; });
+      selectedColorKey = variant.color_key;
+      updateBuyButtons(true, variant.in_stock);
       if (message) message.textContent = variant.in_stock ? '' : 'This option is sold out — try another.';
-      updateOptionPickers(variant);
+      updateOptionPickers(variant, variant.size_key);
       showGalleryImage(variant.image);
-      updatePriceForVariant(variant);
-      updateStockBadgeForVariant(variant);
+      updatePrice([variant]);
+      updateStockBadge(variant.in_stock);
+    }
+
+    // Shows a color without settling on any of its sizes. `note` says why a
+    // size chosen earlier was dropped.
+    function selectColorOnly(variant, note) {
+      var sameColor = variants.filter(function (v) { return v.color_key === variant.color_key; });
+      var available = sameColor.filter(function (v) { return v.in_stock; });
+
+      hiddenInput.value = '';
+      selectedColorKey = variant.color_key;
+      updateBuyButtons(false, available.length > 0);
+      if (message) message.textContent = available.length ? (note || '') : 'This option is sold out — try another.';
+      updateOptionPickers(variant, null);
+      showGalleryImage(variant.image);
+      updatePrice(available.length ? available : sameColor);
+      updateStockBadge(available.length > 0);
     }
 
     function variantById(id) {
       return variants.find(function (v) { return v.id === id; });
     }
 
-    // Changing color keeps the current size when that color has it in stock,
-    // otherwise moves to the color's first in-stock size.
+    // Changing color keeps the chosen size when that color has it in stock.
+    // Otherwise the shopper is asked again rather than quietly moved to a
+    // different size.
     colorButtons.forEach(function (btn) {
       btn.addEventListener('click', function () {
         var current = variantById(parseInt(hiddenInput.value, 10));
@@ -489,20 +543,48 @@
         }).filter(Boolean);
         var firstInStock = candidates.find(function (v) { return v.in_stock; });
 
+        if (mustChooseSize && !(sameSize && sameSize.in_stock)) {
+          var shown = firstInStock || candidates[0];
+          selectColorOnly(shown, current ? current.size + ' isn\'t available in ' + shown.color + ' — choose another.' : '');
+          return;
+        }
         selectVariant(sameSize && sameSize.in_stock ? sameSize : firstInStock || sameSize || candidates[0]);
       });
     });
     sizeButtons.forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var current = variantById(parseInt(hiddenInput.value, 10));
-        if (current) selectVariant(variantByOptions(current.color_key, btn.dataset.sizeKey));
+        selectVariant(variantByOptions(selectedColorKey, btn.dataset.sizeKey));
       });
     });
 
     // Syncs the main photo and price to the default variant on load, since
     // the gallery otherwise starts on the product's first general photo
     // rather than the specific variant that's actually pre-selected.
-    selectVariant(variantById(@json($defaultVariant?->id)));
+    if (defaultVariant && mustChooseSize) {
+      selectColorOnly(defaultVariant);
+    } else {
+      selectVariant(defaultVariant);
+    }
+
+    // The pre-selected photo can start out of view in the phone layout's row.
+    var activeColor = document.querySelector('.pdp-options-row .active');
+    if (activeColor) {
+      var row = activeColor.parentElement;
+      row.scrollLeft = activeColor.offsetLeft - row.offsetLeft - (row.clientWidth - activeColor.offsetWidth) / 2;
+    }
+
+    // Every buy button, the sticky bar's included, leads back to the sizes
+    // until one is chosen.
+    document.getElementById('addToCartForm').addEventListener('submit', function (event) {
+      if (hiddenInput.value || !mustChooseSize) return;
+
+      event.preventDefault();
+      if (message) message.textContent = sizePrompt + ' to continue.';
+      sizeGroup.classList.add('is-missing');
+      sizeGroup.scrollIntoView({ block: 'center' });
+      var firstSize = sizeGroup.querySelector('button:not(:disabled):not(.is-sold-out)');
+      if (firstSize) firstSize.focus({ preventScroll: true });
+    });
   })();
 
   (function () {
