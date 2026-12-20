@@ -10,6 +10,7 @@ use App\Services\Payment\StripePaymentMethodsService;
 use App\Services\Payment\StripePaymentService;
 use App\Services\SiteAddress;
 use App\Services\Vendor\AliExpressService;
+use App\Services\Vendor\StockWebhooks;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -192,6 +193,28 @@ class SettingsController extends Controller
         return $chats === []
             ? back()->withErrors(['telegram' => 'No chats found. Send your bot a message in Telegram, then try again.'])
             : back()->with('telegramChats', $chats);
+    }
+
+    public function registerStockWebhooks(Request $request, StockWebhooks $webhooks): RedirectResponse
+    {
+        $back = redirect()->to(route('admin.settings-gateways').'#stock-webhooks');
+
+        if (! StockWebhooks::reachable()) {
+            return $back->withErrors(['stock_webhooks' => 'Save the store\'s https:// address under Store Address first.']);
+        }
+
+        // CJ allows one call a second, and calls this site back meanwhile.
+        set_time_limit(180);
+
+        // Creates the AliExpress address even if no other vendor is connected.
+        StockWebhooks::callbackUrl('aliexpress');
+
+        $results = $webhooks->registerAll($request->boolean('replace'));
+        AuditLog::record('Stock Webhooks Registered', collect($results)->map(fn (array $result, string $vendor) => "{$vendor}: {$result['message']}")->implode(' '));
+
+        return collect($results)->every('ok')
+            ? $back->with('webhooksStatus', 'Done. The results are below.')
+            : $back->withErrors(['stock_webhooks' => 'Not every vendor could be registered. The reasons are below.']);
     }
 
     public function refreshPaymentIcons(StripePaymentService $stripe, StripePaymentMethodsService $paymentMethods): RedirectResponse

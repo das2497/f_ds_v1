@@ -8,11 +8,9 @@ use App\Services\Vendor\StockWebhooks;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
 /**
- * Run once by hand on the live site; the schedule then repeats it daily
+ * Run once by hand on the live site, here or on the Gateway Settings page; the schedule then repeats it daily
  * with --renew, which also adds new products.
  */
 #[Signature('app:register-stock-webhooks
@@ -27,29 +25,17 @@ class RegisterStockWebhooks extends Command
             return self::SUCCESS;
         }
 
-        if (! Str::startsWith(route('home'), 'https://')) {
+        if (! StockWebhooks::reachable()) {
             $this->error('Vendors can only reach a public HTTPS address. Run this on the live site, with that address saved on the Gateway Settings page.');
 
             return self::FAILURE;
         }
 
-        $failed = false;
+        $results = $webhooks->registerAll((bool) $this->option('replace'));
 
-        foreach (StockWebhooks::VENDORS as $vendor) {
-            $label = ProductStockMonitor::VENDORS[$vendor];
-
-            try {
-                $count = $webhooks->register($vendor, (bool) $this->option('replace'));
-                $this->info("{$label}: ".match ($count) {
-                    null => 'not connected, skipped.',
-                    0 => 'no products to watch.',
-                    default => "watching {$count} product(s).",
-                });
-            } catch (\Throwable $e) {
-                $failed = true;
-                $this->error("{$label}: {$e->getMessage()}");
-                Log::warning('Stock webhook registration failed', ['vendor' => $vendor, 'message' => Str::limit($e->getMessage(), 500)]);
-            }
+        foreach ($results as $vendor => $result) {
+            $line = ProductStockMonitor::VENDORS[$vendor].": {$result['message']}";
+            $result['ok'] ? $this->info($line) : $this->error($line);
         }
 
         if (! $this->option('renew') && $aliExpress->configured()) {
@@ -57,6 +43,6 @@ class RegisterStockWebhooks extends Command
             $this->line(StockWebhooks::callbackUrl('aliexpress'));
         }
 
-        return $failed ? self::FAILURE : self::SUCCESS;
+        return collect($results)->every('ok') ? self::SUCCESS : self::FAILURE;
     }
 }

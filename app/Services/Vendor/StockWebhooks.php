@@ -5,8 +5,11 @@ namespace App\Services\Vendor;
 use App\Exceptions\VendorApiException;
 use App\Models\AppSetting;
 use App\Models\Product;
+use App\Services\SiteAddress;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -20,6 +23,8 @@ class StockWebhooks
 
     private const TOKEN_SETTING = 'stock_webhooks.token';
 
+    private const RESULTS_SETTING = 'stock_webhooks.results';
+
     public function __construct(
         private readonly CJService $cj,
         private readonly PrintfulService $printful,
@@ -27,7 +32,8 @@ class StockWebhooks
 
     /**
      * Part of the callback address, since Printful doesn't sign its
-     * messages and AliExpress's signature isn't relied on. Null until the webhooks are first registered.
+     * messages and AliExpress's signature isn't relied on. Null until
+     * the webhooks are first registered.
      */
     public static function token(): ?string
     {
@@ -40,7 +46,56 @@ class StockWebhooks
             AppSetting::set(self::TOKEN_SETTING, Str::random(40));
         }
 
-        return route('api.vendor-stock.webhook', ['vendor' => $vendor, 'token' => self::token()]);
+        return SiteAddress::url().route('api.vendor-stock.webhook', ['vendor' => $vendor, 'token' => self::token()], absolute: false);
+    }
+
+    /**
+     * Vendors can only reach a public HTTPS address.
+     */
+    public static function reachable(): bool
+    {
+        return Str::startsWith(SiteAddress::url(), 'https://');
+    }
+
+    /**
+     * How the last registration went, by hand or by the daily renewal.
+     *
+     * @return array{at: Carbon, vendors: array<string, array{ok: bool, message: string}>}|null
+     */
+    public static function lastResults(): ?array
+    {
+        $saved = json_decode((string) AppSetting::get(self::RESULTS_SETTING), true);
+
+        return is_array($saved) ? ['at' => Carbon::parse($saved['at']), 'vendors' => $saved['vendors']] : null;
+    }
+
+    /**
+     * Registers every vendor; a problem with one doesn't stop the others.
+     *
+     * @return array<string, array{ok: bool, message: string}> by vendor
+     */
+    public function registerAll(bool $replace = false): array
+    {
+        $results = [];
+
+        foreach (self::VENDORS as $vendor) {
+            try {
+                $count = $this->register($vendor, $replace);
+                $results[$vendor] = ['ok' => true, 'message' => match ($count) {
+                    null => 'not connected, skipped.',
+                    0 => 'no products to watch.',
+                    default => "watching {$count} product(s).",
+                }];
+            } catch (\Throwable $e) {
+                $message = Str::limit($e->getMessage(), 500);
+                $results[$vendor] = ['ok' => false, 'message' => $message];
+                Log::warning('Stock webhook registration failed', ['vendor' => $vendor, 'message' => $message]);
+            }
+        }
+
+        AppSetting::set(self::RESULTS_SETTING, json_encode(['at' => now()->toIso8601String(), 'vendors' => $results], JSON_INVALID_UTF8_SUBSTITUTE));
+
+        return $results;
     }
 
     /**
@@ -81,8 +136,8 @@ class StockWebhooks
 
         // Printful keeps one address per store, so this would cut off
         // whatever else is using it.
-        if (! $replace && filled($current) && ! Str::startsWith($current, url('/'))) {
-            throw VendorApiException::requestRejected('Printful', 'the store already sends webhooks to '.parse_url($current, PHP_URL_HOST).'; use --replace to take over');
+        if (! $replace && filled($current) && ! Str::startsWith($current, SiteAddress::url())) {
+            throw VendorApiException::requestRejected('Printful', 'the store already sends webhooks to '.parse_url($current, PHP_URL_HOST).'. Choose to replace it if that is no longer needed');
         }
 
         $this->printful->registerStockWebhook($url, $externalIds->map(fn (string $id) => (int) $id)->all());

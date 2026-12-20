@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\VendorOrder;
 use App\Models\VendorProductCandidate;
+use App\Services\SiteAddress;
 use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\CJService;
 use App\Services\Vendor\StockWebhooks;
@@ -18,7 +19,6 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -315,8 +315,7 @@ class VendorStockWebhookTest extends TestCase
 
     private function usePublicAddress(): void
     {
-        URL::forceRootUrl('https://shop.example');
-        URL::forceScheme('https');
+        AppSetting::set(SiteAddress::SETTING, 'https://shop.example');
     }
 
     private function fakeCjStock(): void

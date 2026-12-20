@@ -311,6 +311,53 @@
         <button type="submit" class="btn btn-accent">Save Changes</button>
     </form>
 
+    @php
+        $webhookResults = \App\Services\Vendor\StockWebhooks::lastResults();
+        $webhooksReachable = \App\Services\Vendor\StockWebhooks::reachable();
+    @endphp
+    <div class="table-admin p-4 mb-3" id="stock-webhooks">
+        <h6 class="mb-3"><i class="bi bi-broadcast me-2 text-accent"></i>Vendor Stock Webhooks</h6>
+        <div class="small text-muted-slate mb-3">Lets vendors tell this site the moment stock changes. Register CJ and Printful once; after that it is renewed every day and new products are added. This turns off any order and logistics webhooks set up on the same CJ account.</div>
+        @if (session('webhooksStatus'))
+            <div class="alert alert-success small py-2">{{ session('webhooksStatus') }}</div>
+        @endif
+        @error('stock_webhooks')
+            <div class="alert alert-danger small py-2">{{ $message }}</div>
+        @enderror
+        @if ($webhookResults)
+            @foreach ($webhookResults['vendors'] as $vendor => $result)
+                <div class="small mb-1">
+                    <i class="bi {{ $result['ok'] ? 'bi-check-circle text-success' : 'bi-x-circle text-danger' }} me-1"></i><strong>{{ \App\Services\Vendor\ProductStockMonitor::VENDORS[$vendor] }}:</strong> {{ $result['message'] }}
+                </div>
+            @endforeach
+            <div class="form-text mb-2">Last registered {{ $webhookResults['at']->diffForHumans() }}.</div>
+        @endif
+        <form action="{{ route('admin.settings-gateways.stock-webhooks') }}" method="POST" class="mt-3" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Registering, this can take a minute…'">
+            @csrf
+            @if ($webhookResults && ! $webhookResults['vendors']['printful']['ok'])
+                <div class="form-check small mb-2">
+                    <input type="checkbox" class="form-check-input" id="replaceWebhook" name="replace" value="1">
+                    <label for="replaceWebhook" class="form-check-label">Replace a Printful webhook that points to another site</label>
+                </div>
+            @endif
+            <button type="submit" class="btn btn-outline-secondary btn-sm" @disabled(! $webhooksReachable)>{{ $webhookResults ? 'Register again' : 'Register webhooks' }}</button>
+            @unless ($webhooksReachable)
+                <span class="form-text ms-2">Save the store's https:// address under Store Address first.</span>
+            @endunless
+        </form>
+
+        @if ($webhooksReachable && \App\Services\Vendor\StockWebhooks::token())
+            <div class="mt-4">
+                <label for="aliexpressWebhookUrl" class="form-label small">AliExpress Callback URL</label>
+                <div class="input-group">
+                    <input type="password" id="aliexpressWebhookUrl" class="form-control" value="{{ \App\Services\Vendor\StockWebhooks::callbackUrl('aliexpress') }}" readonly autocomplete="off">
+                    <button type="button" class="btn btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('aliexpressWebhookUrl').value).then(() => this.textContent = 'Copied')">Copy</button>
+                </div>
+                <div class="form-text">AliExpress has to be set up by hand: paste this under App Console &gt; Webhooks, press Verify, tick message types 51, 53 and 61, then Save. Keep this address private.</div>
+            </div>
+        @endif
+    </div>
+
     @php $methodNames = fn (array $methods) => collect($methods)->map(fn ($method) => Str::headline($method))->implode(', '); @endphp
     <div class="table-admin p-4 mb-3">
         <h6 class="mb-3"><i class="bi bi-credit-card me-2 text-accent"></i>Storefront Payment Icons</h6>

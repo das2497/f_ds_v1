@@ -265,6 +265,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:super-admin'])
     Route::get('/settings-gateways', [AdminSettingsController::class, 'index'])->name('settings-gateways');
     Route::put('/settings-gateways', [AdminSettingsController::class, 'update'])->name('settings-gateways.update');
     Route::post('/settings-gateways/telegram-test', [AdminSettingsController::class, 'testTelegram'])->name('settings-gateways.telegram-test');
+    Route::post('/settings-gateways/stock-webhooks', [AdminSettingsController::class, 'registerStockWebhooks'])->name('settings-gateways.stock-webhooks');
     Route::post('/settings-gateways/payment-icons', [AdminSettingsController::class, 'refreshPaymentIcons'])->name('settings-gateways.payment-icons');
     Route::post('/settings-gateways/google-sheets-backfill', [AdminSettingsController::class, 'backfillGoogleSheets'])->name('settings-gateways.google-sheets-backfill');
     Route::get('/aliexpress/connect', [AliExpressConnectionController::class, 'connect'])->name('aliexpress.connect');

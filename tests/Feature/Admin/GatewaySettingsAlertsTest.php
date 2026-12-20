@@ -4,9 +4,12 @@ namespace Tests\Feature\Admin;
 
 use App\Models\AppSetting;
 use App\Models\AuditLog;
+use App\Models\Product;
 use App\Models\User;
+use App\Models\VendorProductCandidate;
 use App\Services\Alerts\TelegramClient;
 use App\Services\SiteAddress;
+use App\Services\Vendor\StockWebhooks;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -98,6 +101,33 @@ class GatewaySettingsAlertsTest extends TestCase
 
         $this->assertSame('https://shop.example', SiteAddress::url());
         $this->assertSame('https://shop.example/admin/orders', route('admin.orders'));
+    }
+
+    public function test_stock_webhooks_can_be_registered_once_the_store_address_is_saved(): void
+    {
+        $this->post(route('admin.settings-gateways.stock-webhooks'))->assertSessionHasErrors('stock_webhooks');
+        $this->assertNull(StockWebhooks::token());
+
+        AppSetting::set(SiteAddress::SETTING, 'https://shop.example');
+        config(['services.printful.api_key' => 'pf-key']);
+        $candidate = VendorProductCandidate::create(['vendor' => 'printful', 'vendor_external_id' => '71', 'raw_payload' => [], 'title' => 'Mug', 'base_cost' => 5, 'status' => 'listed']);
+        Product::create(['vendor_product_candidate_id' => $candidate->id, 'source_vendor' => 'printful', 'title' => 'Mug', 'slug' => 'mug', 'price' => 15, 'is_active' => true]);
+        Http::fake(['api.printful.com/webhooks' => Http::sequence()
+            ->push(['result' => ['url' => 'https://other.example/hook']])
+            ->push(['result' => ['url' => 'https://other.example/hook']])
+            ->push(['result' => []])]);
+
+        $this->post(route('admin.settings-gateways.stock-webhooks'))->assertSessionHasErrors('stock_webhooks');
+        $this->get(route('admin.settings-gateways'))
+            ->assertSee('other.example')
+            ->assertSee('name="replace"', false)
+            ->assertSee('https://shop.example/api/vendor-stock/aliexpress/'.StockWebhooks::token());
+
+        $this->post(route('admin.settings-gateways.stock-webhooks'), ['replace' => '1'])->assertSessionHasNoErrors();
+        $this->get(route('admin.settings-gateways'))->assertSee('watching 1 product(s).')->assertDontSee('name="replace"', false);
+        Http::assertSent(fn (Request $request) => $request->method() === 'POST'
+            && $request['url'] === 'https://shop.example/api/vendor-stock/printful/'.StockWebhooks::token());
+        $this->assertStringNotContainsString(StockWebhooks::token(), AuditLog::pluck('details')->implode(' '));
     }
 
     public function test_an_admin_who_is_not_super_admin_cannot_send_a_test(): void
