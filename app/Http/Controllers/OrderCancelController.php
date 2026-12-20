@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\VendorApiException;
 use App\Mail\OrderCancelledMail;
 use App\Models\Order;
+use App\Services\Alerts\AdminAlerts;
 use App\Services\Analytics\EventTracker;
 use App\Services\Payment\StripeRefundService;
 use Illuminate\Http\RedirectResponse;
@@ -19,6 +20,7 @@ class OrderCancelController extends Controller
     public function __construct(
         private readonly StripeRefundService $refunds,
         private readonly EventTracker $tracker,
+        private readonly AdminAlerts $alerts,
     ) {}
 
     public function show(Request $request, Order $order): View
@@ -52,6 +54,8 @@ class OrderCancelController extends Controller
         });
 
         abort_unless($cancelled, 422, 'This order can no longer be cancelled — it may already be with the vendor.');
+
+        $this->alerts->orderCancelledByCustomer($order);
 
         // The order is already cancelled above regardless of what happens
         // next — we never want FulfillmentEngine to ship it — but a failed

@@ -10,8 +10,11 @@ use App\Observers\CategorySheetObserver;
 use App\Observers\ProductDescriptionImageObserver;
 use App\Observers\ProductSheetObserver;
 use App\Observers\ProductVariantSheetObserver;
+use App\Services\Alerts\SheetSyncErrors;
 use App\Services\Cart\CartResolver;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -31,6 +34,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrapFive();
+
+        Event::listen(MessageLogged::class, SheetSyncErrors::class);
 
         Product::observe(ProductSheetObserver::class);
         Product::observe(ProductDescriptionImageObserver::class);

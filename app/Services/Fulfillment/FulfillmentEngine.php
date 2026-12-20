@@ -216,7 +216,12 @@ class FulfillmentEngine
             return false;
         }
 
+        $hasNewStatus = $vendorOrder->isDirty('vendor_status');
         $vendorOrder->save();
+
+        if ($hasNewStatus && $vendorOrder->isCancelledByVendor()) {
+            $this->alerts->vendorOrderCancelled($vendorOrder);
+        }
 
         if (filled($vendorOrder->tracking_number)) {
             $won = VendorOrder::where('id', $vendorOrder->id)->whereNull('tracking_notified_at')->update(['tracking_notified_at' => now()]);

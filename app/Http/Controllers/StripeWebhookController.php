@@ -12,6 +12,7 @@ use App\Services\Analytics\EventTracker;
 use App\Services\Payment\StripePaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -64,6 +65,7 @@ class StripeWebhookController extends Controller
             match ($event->type) {
                 'payment_intent.succeeded' => $this->markOrderPaid($event),
                 'payment_intent.payment_failed' => $this->markPaymentFailed($event),
+                'charge.dispute.created' => $this->reportDispute($event),
                 default => null,
             };
         });
@@ -110,6 +112,23 @@ class StripeWebhookController extends Controller
             : Cart::where('session_id', $order->guest_token)->first();
 
         $cart?->items()->delete();
+    }
+
+    private function reportDispute(Event $event): void
+    {
+        $dispute = $event->data->object;
+        $payment = filled($dispute->payment_intent ?? null)
+            ? Payment::where('stripe_payment_intent_id', $dispute->payment_intent)->first()
+            : null;
+        $respondBy = $dispute->evidence_details->due_by ?? null;
+
+        $this->alerts->disputeOpened(
+            $payment?->order,
+            $dispute->amount / 100,
+            $dispute->currency,
+            $dispute->reason ?? 'unknown',
+            $respondBy ? Carbon::createFromTimestamp($respondBy, config('app.timezone')) : null,
+        );
     }
 
     private function markPaymentFailed(Event $event): void

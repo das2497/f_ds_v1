@@ -28,6 +28,14 @@ Schedule::command('app:expire-abandoned-orders')
     ->hourly()
     ->withoutOverlapping();
 
+// Vendor orders nobody has paid for yet, or with no tracking number.
+Schedule::command('app:send-order-reminders')
+    ->hourly()
+    ->withoutOverlapping();
+
+Schedule::command('app:send-daily-summary')
+    ->dailyAt('08:00');
+
 // Keeps the storefront's payment icons in step with the Stripe Dashboard.
 Schedule::command('app:sync-stripe-payment-methods')
     ->hourly()

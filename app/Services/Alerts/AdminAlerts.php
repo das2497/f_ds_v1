@@ -7,7 +7,9 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Refund;
+use App\Models\Review;
 use App\Models\VendorOrder;
+use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -24,9 +26,6 @@ class AdminAlerts
 {
     private const VENDORS = ['printful' => 'Printful', 'cj' => 'CJDropshipping', 'aliexpress' => 'AliExpress'];
 
-    /** Vendors whose orders are created unpaid, for an admin to pay by hand. */
-    private const PAID_BY_HAND = ['cj', 'aliexpress'];
-
     private const REPEAT_OUTAGE_AFTER_HOURS = 6;
 
     private const MAX_LINES_PER_SECTION = 30;
@@ -35,6 +34,11 @@ class AdminAlerts
     private const MAX_MESSAGE_LENGTH = 3500;
 
     public function __construct(private readonly TelegramClient $telegram) {}
+
+    public function enabled(): bool
+    {
+        return $this->telegram->configured();
+    }
 
     public function orderPaid(Order $order): void
     {
@@ -56,7 +60,7 @@ class AdminAlerts
 
     public function vendorPaymentDue(VendorOrder $vendorOrder): void
     {
-        if (! in_array($vendorOrder->vendor, self::PAID_BY_HAND, true)) {
+        if (! in_array($vendorOrder->vendor, VendorOrder::PAID_BY_HAND, true)) {
             return;
         }
 
@@ -136,6 +140,86 @@ class AdminAlerts
             $this->reason($error),
             'Orders and stock checks for its products may fail. Check its API key or connection.',
         ], onceKey: "vendor-unreachable:{$vendor}", onceHours: self::REPEAT_OUTAGE_AFTER_HOURS);
+    }
+
+    public function orderCancelledByCustomer(Order $order): void
+    {
+        $this->send(fn () => [
+            '🚫 <b>Order cancelled by the customer</b>',
+            $this->orderLine($order),
+        ], $order, silent: true);
+    }
+
+    public function vendorOrderCancelled(VendorOrder $vendorOrder): void
+    {
+        $this->send(fn () => [
+            '🚫 <b>Cancelled or closed at '.$this->vendor($vendorOrder->vendor).'</b>',
+            $this->orderLine($vendorOrder->order),
+            'Order it again, or refund the customer.',
+        ], $vendorOrder->order, silent: true);
+    }
+
+    public function disputeOpened(?Order $order, float $amount, string $currency, string $reason, ?CarbonInterface $respondBy): void
+    {
+        $this->send(fn () => [
+            '🔴 <b>Payment dispute: '.number_format($amount, 2).' '.e(strtoupper($currency)).'</b>',
+            $order ? $this->orderLine($order) : 'No matching order found.',
+            'Reason: '.e(str_replace('_', ' ', $reason)),
+            $respondBy ? 'Respond in Stripe by '.$respondBy->format('M j, Y g:i A').'.' : 'Respond in Stripe.',
+        ], $order);
+    }
+
+    public function poorReview(Review $review): void
+    {
+        $this->send(fn () => [
+            '⭐ <b>'.$review->rating.'-star review</b>',
+            self::productLabel($review->product),
+            '<a href="'.e(route('admin.reviews')).'">Open reviews</a>',
+        ], silent: true);
+    }
+
+    /**
+     * @param  Collection<int, VendorOrder>  $vendorOrders
+     */
+    public function vendorPaymentsOverdue(Collection $vendorOrders): void
+    {
+        $this->sendSections(['⏰ <b>Still to be paid at the vendor</b>' => $this->vendorOrderLines($vendorOrders)], silent: false);
+    }
+
+    /**
+     * @param  Collection<int, VendorOrder>  $vendorOrders
+     */
+    public function trackingOverdue(Collection $vendorOrders, int $days): void
+    {
+        $this->sendSections(["🚚 <b>No tracking number after {$days} days</b>" => $this->vendorOrderLines($vendorOrders)], silent: true);
+    }
+
+    /**
+     * @param  Collection<int, VendorOrder>  $unpaid
+     */
+    public function dailySummary(CarbonInterface $day, int $orders, float $revenue, int $refunds, float $refunded, int $sheetErrors, Collection $unpaid): void
+    {
+        $this->send(fn () => [
+            '📊 <b>Summary for '.$day->format('D, M j').'</b>',
+            "Paid orders: {$orders} · $".number_format($revenue, 2),
+            "Refunds: {$refunds} · $".number_format($refunded, 2),
+            $sheetErrors > 0 ? "Google Sheets sync errors: {$sheetErrors}" : null,
+            $unpaid->isEmpty() ? 'No vendor orders waiting for payment.' : null,
+        ], silent: true);
+
+        $this->sendSections(['💳 <b>Still to be paid at the vendor</b>' => $this->vendorOrderLines($unpaid)], silent: true);
+    }
+
+    /**
+     * @param  Collection<int, VendorOrder>  $vendorOrders
+     * @return list<string>
+     */
+    private function vendorOrderLines(Collection $vendorOrders): array
+    {
+        return $vendorOrders->map(fn (VendorOrder $vendorOrder) => '<a href="'.e(route('admin.orders.show', $vendorOrder->order)).'">#'
+            .e($vendorOrder->order->order_number).'</a> · '.$this->vendor($vendorOrder->vendor)
+            .' · sent '.$vendorOrder->submitted_at->format('M j')
+            .(blank($vendorOrder->vendor_status) ? ' · status unknown' : ''))->values()->all();
     }
 
     /**
