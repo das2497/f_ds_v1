@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\ContactMessageMail;
+use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -39,6 +40,22 @@ class ContactPageTest extends TestCase
             ->assertOk()
             ->assertSee('value="'.$user->email.'"', false)
             ->assertSee('"ContactPage"', false);
+    }
+
+    public function test_a_signed_in_customer_is_offered_only_their_own_orders(): void
+    {
+        $user = User::factory()->create();
+
+        foreach (['MINE-1' => $user->id, 'OTHER-1' => User::factory()->create()->id] as $number => $userId) {
+            Order::create([
+                'order_number' => $number, 'user_id' => $userId, 'email' => 'buyer@example.com', 'status' => 'paid',
+                'shipping_name' => 'Buyer', 'shipping_address_line1' => '1 Main St', 'shipping_city' => 'Austin',
+                'shipping_state' => 'TX', 'shipping_zip' => '78701', 'shipping_country' => 'US', 'shipping_method' => 'standard', 'subtotal' => 10, 'shipping_total' => 0, 'tax_total' => 0, 'total' => 10, 'currency' => 'USD',
+            ]);
+        }
+
+        $this->get(route('contact'))->assertOk()->assertDontSee('recentOrders');
+        $this->actingAs($user)->get(route('contact'))->assertSee('<option value="MINE-1">', false)->assertDontSee('OTHER-1');
     }
 
     public function test_a_message_reaches_support_and_can_be_replied_to(): void

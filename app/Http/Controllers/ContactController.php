@@ -20,9 +20,14 @@ class ContactController extends Controller
         'other' => 'Something else',
     ];
 
-    public function show(): View
+    private const RECENT_ORDERS = 10;
+
+    public function show(Request $request): View
     {
-        return view('store.contact', ['topics' => self::TOPICS]);
+        return view('store.contact', [
+            'topics' => self::TOPICS,
+            'recentOrders' => $request->user()?->orders()->latest()->limit(self::RECENT_ORDERS)->get(['order_number', 'created_at']) ?? collect(),
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -46,6 +51,6 @@ class ContactController extends Controller
             ));
         }
 
-        return redirect()->route('contact')->with('status', 'Thank you! Your message was sent. We\'ll reply to '.$validated['email'].'.');
+        return redirect()->route('contact')->with('status', 'Thank you! We\'ll reply to '.$validated['email'].'.');
     }
 }
