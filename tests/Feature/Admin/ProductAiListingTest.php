@@ -137,6 +137,29 @@ class ProductAiListingTest extends TestCase
             ->assertJsonPath('unverified_numbers', ['12']);
     }
 
+    public function test_it_writes_the_page_sections_and_flags_numbers_the_listing_lacks(): void
+    {
+        $this->connectAliExpress();
+        $this->fakeApis([
+            'title' => 'USB LED Strip Light',
+            'intro' => 'Soft, even light.',
+            'story_sections' => [
+                ['icon' => 'brightness-high', 'heading' => 'Light <b>Without</b> Dark Spots', 'text' => 'Glows evenly for 12 hours.'],
+                'junk',
+                ['icon' => 'made-up', 'heading' => 'Slim Enough to Hide', 'text' => 'Only 8mm wide.'],
+                ['icon' => 'heart', 'heading' => 'No text'],
+                ['icon' => 'heart', 'heading' => 'Too long', 'text' => str_repeat('long ', 90)],
+            ],
+        ]);
+
+        $this->write($this->product())->assertOk()
+            ->assertJsonPath('listing.story_sections', [
+                ['icon' => 'brightness-high', 'heading' => 'Light Without Dark Spots', 'text' => 'Glows evenly for 12 hours.'],
+                ['icon' => 'stars', 'heading' => 'Slim Enough to Hide', 'text' => 'Only 8mm wide.'],
+            ])
+            ->assertJsonPath('unverified_numbers', ['12']);
+    }
+
     public function test_a_missing_short_description_uses_the_intro_and_missing_highlights_stay_empty(): void
     {
         $this->connectAliExpress();

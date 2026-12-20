@@ -48,6 +48,7 @@
                             <x-rich-text-editor name="description" id="descriptionField" :rows="5" placeholder="Write a customer-facing description...">{{ old('description') }}</x-rich-text-editor>
                         </div>
                         @include('admin.products._highlights-fields')
+                        @include('admin.products._story-fields')
                         @include('admin.products._slug-field')
                         @include('admin.products._meta-title-field')
                         @include('admin.products._meta-description-field')

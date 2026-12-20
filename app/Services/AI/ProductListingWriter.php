@@ -6,12 +6,13 @@ use App\Exceptions\VendorApiException;
 use App\Models\Product;
 use App\Models\VendorProductCandidate;
 use App\Services\Html\DescriptionSanitizer;
+use App\Services\Html\ProductStory;
 use App\Services\Vendor\AliExpressService;
 use Illuminate\Support\Str;
 
 /**
  * Rewrites a vendor's product data as a shop listing: title, description, short
- * description, key benefits, URL slug and meta tags. Only suggests text — the admin reviews and saves it.
+ * description, key benefits, page sections, URL slug and meta tags. Only suggests text — the admin reviews and saves it.
  *
  * The model returns the description's parts, not HTML, so every product page
  * gets the same layout. Its facts are checked against the listing too: a made
@@ -66,7 +67,7 @@ class ProductListingWriter
      * For a saved product: AliExpress ones are read again from their primary
      * listing, CJ and Printful ones from the details saved with them.
      *
-     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, story_sections: list<array{icon: string, heading: string, text: string}>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      *
      * @throws VendorApiException with an admin-readable reason
      */
@@ -106,7 +107,7 @@ class ProductListingWriter
      * For a product being added by hand from an AliExpress link.
      *
      * @param  array{options?: array<int, string>|null, category?: string|null, description?: string|null}  $form  what's on the unsaved form
-     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, story_sections: list<array{icon: string, heading: string, text: string}>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      *
      * @throws VendorApiException with an admin-readable reason
      */
@@ -128,7 +129,7 @@ class ProductListingWriter
      * when it was selected.
      *
      * @param  array{options?: array<int, string>|null, category?: string|null, description?: string|null}  $form  what's on the unsaved form
-     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, story_sections: list<array{icon: string, heading: string, text: string}>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      *
      * @throws VendorApiException with an admin-readable reason
      */
@@ -222,7 +223,7 @@ class ProductListingWriter
 
     /**
      * @param  array<string, mixed>  $source
-     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
+     * @return array{listing: array{title: string, description: string, short_description: string, highlights: list<string>, story_sections: list<array{icon: string, heading: string, text: string}>, slug: string, meta_title: string, meta_description: string}, unverified_numbers: array<int, string>}
      */
     private function write(array $source, ?Product $product = null): array
     {
@@ -263,12 +264,13 @@ class ProductListingWriter
             ),
             'short_description' => $this->shorten($this->text($written['short_description'] ?? null) ?: $intro, self::MAX_SHORT_DESCRIPTION_LENGTH),
             'highlights' => array_slice(array_values($highlights), 0, self::MAX_HIGHLIGHTS),
+            'story_sections' => $this->storySections($written['story_sections'] ?? null),
             'slug' => $this->slug($this->text($written['slug'] ?? null) ?: $title, $product),
             'meta_title' => $this->shorten($this->text($written['meta_title'] ?? null) ?: $title, $metaTitleLimit),
             'meta_description' => $this->shorten($this->text($written['meta_description'] ?? null) ?: $intro, self::MAX_META_DESCRIPTION_LENGTH),
         ];
 
-        $prose = implode(' ', [$listing['title'], DescriptionSanitizer::toPlainText($listing['description']), $listing['short_description'], $listing['meta_title'], $listing['meta_description']]);
+        $prose = implode(' ', [$listing['title'], DescriptionSanitizer::toPlainText($listing['description']), $listing['short_description'], $listing['meta_title'], $listing['meta_description'], ...array_column($listing['story_sections'], 'heading'), ...array_column($listing['story_sections'], 'text')]);
 
         return [
             'listing' => $listing,
@@ -302,6 +304,28 @@ class ProductListingWriter
             .implode('', array_map(fn (string $item) => '<li>'.e($item).'</li>', $items)).'</ul>';
 
         return $html.$list('What\'s Included', $included).$list('Good to Know', $notes);
+    }
+
+    /**
+     * Too long is dropped, not cut, as with the highlights.
+     *
+     * @return list<array{icon: string, heading: string, text: string}>
+     */
+    private function storySections(mixed $rows): array
+    {
+        $sections = [];
+
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $heading = $this->text($row['heading'] ?? null);
+            $text = $this->text($row['text'] ?? null);
+            $icon = $row['icon'] ?? null;
+
+            if (mb_strlen($heading) <= ProductStory::MAX_HEADING_LENGTH && mb_strlen($text) <= ProductStory::MAX_TEXT_LENGTH) {
+                $sections[] = ['icon' => in_array($icon, ProductStory::ICONS, true) ? $icon : null, 'heading' => $heading, 'text' => $text];
+            }
+        }
+
+        return array_slice(ProductStory::normalize($sections) ?? [], 0, ProductStory::MAX_SECTIONS);
     }
 
     private function slug(string $text, ?Product $product): string
@@ -393,6 +417,10 @@ class ProductListingWriter
         $shortDescriptionLimit = self::MAX_SHORT_DESCRIPTION_LENGTH;
         $highlightLimit = self::MAX_HIGHLIGHT_LENGTH;
         $highlightCount = self::MAX_HIGHLIGHTS;
+        $sectionCount = ProductStory::MAX_SECTIONS;
+        $headingLimit = ProductStory::MAX_HEADING_LENGTH;
+        $sectionTextLimit = ProductStory::MAX_TEXT_LENGTH;
+        $icons = implode(', ', ProductStory::ICONS);
 
         return <<<PROMPT
             You are a senior ecommerce copywriter for a US online store. You
@@ -431,12 +459,15 @@ class ProductListingWriter
               "specifications": [{"name": "<e.g. Material>", "value": "<as given>"}],
               "whats_included": ["<item, only if the data states package contents; else leave the array empty>"],
               "good_to_know": ["<honest limits a buyer should know, e.g. not waterproof, batteries not included; only from the data, else leave empty>"],
+              "story_sections": [{"icon": "<the best match from the icon list>", "heading": "<4-8 words naming one benefit, at most {$headingLimit} characters>", "text": "<2-3 sentences on how that benefit helps in daily use, at most {$sectionTextLimit} characters>"}],
               "slug": "<3-7 lowercase words joined by hyphens, the main search phrase>",
               "meta_title": "<main search phrase first, at most {$metaTitleLimit} characters, without the store name>",
               "meta_description": "<one or two complete sentences with the main benefit, 120-{$metaDescriptionLimit} characters>"
             }
             Give exactly {$highlightCount} highlights, each a different benefit and the
-            strongest reasons to buy. Give 4-6 features. List every specification useful to a shopper, and
+            strongest reasons to buy. Give 4-6 features. Give exactly
+            {$sectionCount} story_sections, each about a different benefit and not repeating the
+            features word for word; the icon list is: {$icons}. List every specification useful to a shopper, and
             skip supplier trivia such as origin codes or "high-concerned chemical".
             PROMPT;
     }

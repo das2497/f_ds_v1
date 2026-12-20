@@ -14,6 +14,7 @@ use App\Services\Alerts\StockChanges;
 use App\Services\GoogleSheets\ProductCatalogSheetDeleter;
 use App\Services\GoogleSheets\ProductSheetImportStatus;
 use App\Services\Html\DescriptionSanitizer;
+use App\Services\Html\ProductStory;
 use App\Services\Images\ImageOptimizer;
 use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\PrintfulService;
@@ -313,6 +314,7 @@ class ProductController extends Controller
             'short_description' => ['nullable', 'string', 'max:200'],
             'highlights' => ['nullable', 'array', 'max:3'],
             'highlights.*' => ['nullable', 'string', 'max:80'],
+            ...ProductStory::rules(),
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -358,6 +360,7 @@ class ProductController extends Controller
                 'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
                 'short_description' => $this->normalizeMetaText($validated['short_description'] ?? null),
                 'highlights' => $this->normalizeHighlights($validated['highlights'] ?? []),
+                'story_sections' => ProductStory::normalize($validated['story_sections'] ?? []),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -400,6 +403,7 @@ class ProductController extends Controller
             'short_description' => ['nullable', 'string', 'max:200'],
             'highlights' => ['nullable', 'array', 'max:3'],
             'highlights.*' => ['nullable', 'string', 'max:80'],
+            ...ProductStory::rules(),
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -457,6 +461,7 @@ class ProductController extends Controller
                 'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
                 'short_description' => $this->normalizeMetaText($validated['short_description'] ?? null),
                 'highlights' => $this->normalizeHighlights($validated['highlights'] ?? []),
+                'story_sections' => ProductStory::normalize($validated['story_sections'] ?? []),
                 'price' => $validated['price'],
                 'compare_at_price' => $validated['compare_at_price'] ?? null,
                 'images' => $imageUrls,
@@ -879,6 +884,7 @@ class ProductController extends Controller
             'short_description' => ['nullable', 'string', 'max:200'],
             'highlights' => ['nullable', 'array', 'max:3'],
             'highlights.*' => ['nullable', 'string', 'max:80'],
+            ...ProductStory::rules(),
             'category_id' => ['required', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'exists:subcategories,id'],
             'price' => ['required', 'numeric', 'min:0'],
@@ -952,6 +958,7 @@ class ProductController extends Controller
                 'meta_description' => $this->normalizeMetaText($validated['meta_description'] ?? null),
                 'short_description' => $this->normalizeMetaText($validated['short_description'] ?? null),
                 'highlights' => $this->normalizeHighlights($validated['highlights'] ?? []),
+                'story_sections' => ProductStory::normalize($validated['story_sections'] ?? []),
                 'category_id' => $validated['category_id'],
                 'subcategory_id' => $validated['subcategory_id'] ?? null,
                 'price' => $validated['price'],

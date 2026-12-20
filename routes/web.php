@@ -29,6 +29,7 @@ use App\Http\Controllers\Admin\ProductSheetImportController;
 use App\Http\Controllers\Admin\ProductSourceController;
 use App\Http\Controllers\Admin\ProductSpreadsheetUploadController;
 use App\Http\Controllers\Admin\ProductStockController;
+use App\Http\Controllers\Admin\ProductStoryTemplateController;
 use App\Http\Controllers\Admin\RefundController as AdminRefundController;
 use App\Http\Controllers\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Admin\SelectedProductController;
@@ -191,6 +192,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('/subcategories', [SubcategoryController::class, 'store'])->name('subcategories.store');
     Route::put('/subcategories/{subcategory}', [SubcategoryController::class, 'update'])->name('subcategories.update');
     Route::delete('/subcategories/{subcategory}', [SubcategoryController::class, 'destroy'])->name('subcategories.destroy');
+
+    Route::get('/product-page-sections', [ProductStoryTemplateController::class, 'edit'])->name('product-story.edit');
+    Route::put('/product-page-sections', [ProductStoryTemplateController::class, 'update'])->name('product-story.update');
+    Route::delete('/product-page-sections', [ProductStoryTemplateController::class, 'destroy'])->name('product-story.destroy');
 
     Route::get('/carousel', [CarouselSlideController::class, 'index'])->name('carousel.index');
     Route::put('/carousel/settings', [CarouselSlideController::class, 'updateSettings'])->name('carousel.settings.update');

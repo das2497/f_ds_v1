@@ -24,6 +24,7 @@
   <div class="nav-section-label">Content</div>
   <nav class="nav flex-column">
     <a class="nav-link {{ request()->routeIs('admin.carousel.*') ? 'active' : '' }}" href="{{ route('admin.carousel.index') }}"><i class="bi bi-images"></i> Homepage Settings</a>
+    <a class="nav-link {{ request()->routeIs('admin.product-story.*') ? 'active' : '' }}" href="{{ route('admin.product-story.edit') }}"><i class="bi bi-layout-text-window"></i> Product Page Sections</a>
   </nav>
 
   <div class="nav-section-label">Product &amp; Vendor Catalog</div>

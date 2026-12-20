@@ -1,4 +1,5 @@
 @php
+    use App\Services\Html\ProductStory;
     use App\Services\Html\VariantPicker;
     use App\Services\Seo\StructuredData;
 
@@ -60,6 +61,8 @@
     // state on the product page.
     $isReturnable = $product->source_vendor !== 'printful';
 
+    $story = ProductStory::render($product);
+
     $crumbs = [['name' => 'Home', 'url' => route('home')]];
     if ($product->category) {
         $crumbs[] = ['name' => $product->category->name, 'url' => route('products.index', ['cat' => $product->category->slug])];
@@ -74,7 +77,8 @@
     og-type="product"
     :schema="[StructuredData::product($product), StructuredData::breadcrumbs($crumbs)]">
 
-<main class="container py-4">
+<main>
+<div class="container py-4">
 
   @error('product_variant_id')
     <div class="alert alert-danger">{{ $message }}</div>
@@ -364,8 +368,17 @@
     </section>
   </div>
 
+  {{-- Outside the container, so its background reaches both edges. --}}
+  @if ($story)
+</div>
+
+{!! $story !!}
+
+<div class="container pb-4">
+  @endif
+
   @if ($related->isNotEmpty())
-    <section class="mt-5" aria-labelledby="related-products">
+    <section class="{{ $story ? 'mt-4' : 'mt-5' }}" aria-labelledby="related-products">
       <h2 id="related-products" class="h4 mb-3">You May Also Like</h2>
       <div class="row g-4">
         @foreach ($related as $relatedProduct)
@@ -376,6 +389,7 @@
       </div>
     </section>
   @endif
+</div>
 </main>
 
 {{-- Mirrors the main Add to Cart action once it scrolls out of view (see
