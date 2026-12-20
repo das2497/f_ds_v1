@@ -170,16 +170,17 @@ class SettingsController extends Controller
     }
 
     /**
-     * Sends a test alert, or helps find the chat ID while none is saved.
+     * Sends a test alert, or lists chats to choose from when asked to or
+     * while none is saved.
      */
-    public function testTelegram(TelegramClient $telegram): RedirectResponse
+    public function testTelegram(Request $request, TelegramClient $telegram): RedirectResponse
     {
         if (! $telegram->hasToken()) {
             return back()->withErrors(['telegram' => 'Save the bot token first.']);
         }
 
         try {
-            if ($telegram->configured()) {
+            if ($telegram->configured() && ! $request->boolean('find_chat')) {
                 $telegram->sendTest();
 
                 return back()->with('status', 'Test alert sent. Check Telegram.');
@@ -191,7 +192,7 @@ class SettingsController extends Controller
         }
 
         return $chats === []
-            ? back()->withErrors(['telegram' => 'No chats found. Send your bot a message in Telegram, then try again.'])
+            ? back()->withErrors(['telegram' => 'No chats found. Send your bot a message in Telegram (in a group: /start@your_bot), then try again.'])
             : back()->with('telegramChats', $chats);
     }
 

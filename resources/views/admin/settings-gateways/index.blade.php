@@ -32,7 +32,7 @@
 
         <div class="table-admin p-4 mb-3" id="telegram">
             <h6 class="mb-3"><i class="bi bi-telegram me-2 text-accent"></i>Telegram Admin Alerts</h6>
-            <div class="small text-muted-slate mb-3">Create a bot with <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a>, save its token here, send the bot any message, then press "Find chat ID" below.</div>
+            <div class="small text-muted-slate mb-3">Create a bot with <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a>, save its token here, send the bot any message (or add it to a group and send <code>/start@your_bot</code> there), then press "Find chat ID" below.</div>
             @error('telegram')
                 <div class="alert alert-danger small py-2">{{ $message }}</div>
             @enderror
@@ -56,8 +56,11 @@
                     @error('telegram_chat_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
                 </div>
             </div>
-            <button type="submit" form="telegramTestForm" class="btn btn-sm btn-outline-secondary mt-3" @disabled(! $telegram->hasToken())>{{ $telegram->hasToken() && ! $telegram->configured() ? 'Find chat ID' : 'Send test alert' }}</button>
-            <span class="form-text ms-2">Uses the saved values, so save first.</span>
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                <button type="submit" form="telegramTestForm" name="find_chat" value="1" class="btn btn-sm btn-outline-secondary" @disabled(! $telegram->hasToken())>Find chat ID</button>
+                <button type="submit" form="telegramTestForm" class="btn btn-sm btn-outline-secondary" @disabled(! $telegram->configured())>Send test alert</button>
+                <span class="form-text mt-0">Uses the saved values, so save first.</span>
+            </div>
         </div>
 
         <div class="table-admin p-4 mb-3">

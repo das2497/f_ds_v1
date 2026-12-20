@@ -80,6 +80,19 @@ class GatewaySettingsAlertsTest extends TestCase
             ->assertSee('Shop <alerts>');
     }
 
+    public function test_another_chat_can_be_found_while_one_is_saved(): void
+    {
+        AppSetting::set('telegram.bot_token', '1:a');
+        AppSetting::set('telegram.chat_id', '42');
+        Http::fake(['*/getUpdates' => Http::response(['ok' => true, 'result' => [['my_chat_member' => ['chat' => ['id' => -10042, 'title' => 'Shop alerts']]]]])]);
+
+        $this->post(route('admin.settings-gateways.telegram-test'), ['find_chat' => '1'])
+            ->assertSessionHas('telegramChats', ['-10042' => 'Shop alerts']);
+
+        Http::assertSentCount(1);
+        $this->assertSame('42', AppSetting::get('telegram.chat_id'));
+    }
+
     public function test_the_test_button_shows_what_telegram_answered(): void
     {
         $this->post(route('admin.settings-gateways.telegram-test'))->assertSessionHasErrors('telegram');
