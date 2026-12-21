@@ -16,6 +16,13 @@
 .story__button:disabled { opacity: .5; }
 .story__wave { display: block; width: 100%; height: clamp(50px, 9vw, 150px); margin-bottom: -1px; fill: var(--next); }
 
+/* The waves are twice as wide as the screen and slide left one screen width, so they flow without a jump. */
+.story__wave path { animation: story-wave 16s linear infinite; }
+.story__wave path:nth-child(2) { animation-duration: 11s; animation-direction: reverse; }
+.story__wave path:nth-child(3) { animation-duration: 8s; }
+@keyframes story-wave { from { transform: translateX(0); } to { transform: translateX(-1440px); } }
+@media (prefers-reduced-motion: reduce) { .story__wave path { animation: none; } }
+
 /* Products without a photo show the text only. */
 .story__inner:has(img[src=""]) { grid-template-columns: 1fr; max-width: 700px; }
 .story__media:has(img[src=""]) { display: none; }
