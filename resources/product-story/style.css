@@ -14,7 +14,7 @@
 .story__button { width: 100%; padding: 15px 20px; border: 0; border-radius: 8px; background: var(--button); color: #fff; font-weight: 700; text-transform: uppercase; }
 .story__button:hover { filter: brightness(1.15); }
 .story__button:disabled { opacity: .5; }
-.story__wave { display: block; width: 100%; height: clamp(50px, 9vw, 150px); margin-bottom: -1px; fill: var(--next); }
+.story__wave { display: block; width: 100%; height: clamp(70px, 12vw, 190px); margin-bottom: -1px; fill: var(--next); }
 
 /* The waves are twice as wide as the screen and slide left one screen width, so they flow without a jump. */
 .story__wave path { animation: story-wave 16s linear infinite; }
