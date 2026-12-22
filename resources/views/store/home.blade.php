@@ -46,58 +46,8 @@
         <img src="{{ asset('images/hero/hero-pets.jpg') }}" alt="" class="home-hero-promo-media" loading="lazy" decoding="async">
       </a>
     </div>
-
-    <ul class="home-hero-trust list-unstyled mb-0">
-      <li><i class="bi bi-truck" aria-hidden="true"></i> Fast US delivery</li>
-      <li><i class="bi bi-geo-alt" aria-hidden="true"></i> Tracking on every order</li>
-      <li><i class="bi bi-shield-check" aria-hidden="true"></i> Secure checkout</li>
-      <li><i class="bi bi-headset" aria-hidden="true"></i> Customer support</li>
-    </ul>
   </div>
 </section>
-
-@if ($slides->isNotEmpty())
-<section class="category-carousel-section py-4" aria-label="Featured categories">
-  <div class="container">
-    <div class="category-carousel" data-carousel>
-      <button type="button" class="category-carousel-arrow category-carousel-arrow-prev" data-carousel-prev aria-label="Scroll categories left">
-        <i class="bi bi-chevron-left" aria-hidden="true"></i>
-      </button>
-      <div class="category-carousel-track" data-carousel-track tabindex="0" role="region" aria-label="Featured category cards, scrollable">
-      @foreach ($slides as $slide)
-        @php
-          $cardWidth = $carouselWidth ?? $slide->media_width ?? 300;
-          $cardHeight = $carouselHeight ?? $slide->media_height ?? 300;
-        @endphp
-        <a href="{{ $slide->cta_link ?: route('products.index') }}"
-           class="category-card"
-           aria-label="{{ $slide->cta_label ?: 'Shop now' }}"
-           style="background-color: {{ $slide->background_color ?: '#DBEAFE' }}; width: {{ $cardWidth }}px">
-          <span class="category-card-media" style="height: {{ $cardHeight }}px">
-            @if ($slide->media_path)
-              @if ($slide->media_type === 'video')
-                <video src="{{ asset('storage/'.$slide->media_path) }}"
-                       autoplay muted loop playsinline aria-hidden="true"></video>
-              @else
-                <img src="{{ asset('storage/'.$slide->media_path) }}" alt="{{ $slide->headline ?: $slide->cta_label ?: $storeName }}"
-                     loading="lazy" decoding="async">
-              @endif
-            @else
-              <span class="ph-icon-wrap ph-icon-sm" aria-hidden="true">
-                <i class="bi {{ $slide->media_type === 'video' ? 'bi-play-circle' : 'bi-bag-heart' }}"></i>
-              </span>
-            @endif
-          </span>
-        </a>
-      @endforeach
-      </div>
-      <button type="button" class="category-carousel-arrow category-carousel-arrow-next" data-carousel-next aria-label="Scroll categories right">
-        <i class="bi bi-chevron-right" aria-hidden="true"></i>
-      </button>
-    </div>
-  </div>
-</section>
-@endif
 
 @if ($homepageSections->isNotEmpty())
 <section class="py-4" aria-label="Shop by collection">
