@@ -235,7 +235,7 @@
            searchable with the browser's find-in-page. --}}
       <div class="pdp-accordion">
         @if ($product->description)
-          <details open>
+          <details>
             <summary><i class="bi bi-info-circle" aria-hidden="true"></i><h2>Details</h2></summary>
             <div class="pdp-accordion__body vendor-description rich-content">{!! $product->description !!}</div>
           </details>
