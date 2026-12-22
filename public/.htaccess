@@ -15,13 +15,17 @@
 
     # One canonical origin for search engines: https://shobley.com
     # Only the live domain matches, so local and staging hosts are untouched.
+    # The path comes from THE_REQUEST (what the browser asked for), because the
+    # host's root .htaccess rewrites into /public and REQUEST_URI would leak it.
     RewriteCond %{HTTP_HOST} ^www\.shobley\.com$ [NC]
-    RewriteRule ^ https://shobley.com%{REQUEST_URI} [L,R=301]
+    RewriteCond %{THE_REQUEST} ^\S+\s+(/\S*)
+    RewriteRule ^ https://shobley.com%1 [L,R=301,NE]
 
     RewriteCond %{HTTP_HOST} ^shobley\.com$ [NC]
     RewriteCond %{HTTPS} !=on
     RewriteCond %{HTTP:X-Forwarded-Proto} !=https
-    RewriteRule ^ https://shobley.com%{REQUEST_URI} [L,R=301]
+    RewriteCond %{THE_REQUEST} ^\S+\s+(/\S*)
+    RewriteRule ^ https://shobley.com%1 [L,R=301,NE]
 
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
