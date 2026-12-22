@@ -38,7 +38,7 @@ class Ga4MeasurementProtocolService
     public function sendPurchase(AnalyticsEvent $event): bool
     {
         return $this->send('purchase', $event, [
-            'transaction_id' => $event->order->order_number,
+            ...Ga4BrowserEvents::purchaseParams($event->order->loadMissing('items')),
             'currency' => $event->currency,
             'value' => (float) $event->value,
         ]);

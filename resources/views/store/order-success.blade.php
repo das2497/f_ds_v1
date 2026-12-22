@@ -146,17 +146,16 @@
         setTimeout(function () { window.location.reload(); }, 4000);
     @endif
 
+    {{-- GA4 runs in Consent Mode (see partials/marketing-pixels): without
+         consent this becomes a cookieless ping, so it isn't gated here. --}}
+    @if ($order->status !== 'pending_payment' && $order->status !== 'cancelled' && (\App\Models\AppSetting::get('ga4.measurement_id') ?: config('services.ga4.measurement_id')))
+        if (typeof gtag === 'function') {
+            gtag('event', 'purchase', @json(\App\Services\Analytics\Ga4BrowserEvents::purchaseParams($order->loadMissing('items'))));
+        }
+    @endif
+
     @if ($order->status !== 'pending_payment' && $order->status !== 'cancelled' && request()->cookie('analytics_consent') === 'granted')
         var purchaseEventId = 'purchase-{{ $order->order_number }}';
-        @if (\App\Models\AppSetting::get('ga4.measurement_id') ?: config('services.ga4.measurement_id'))
-            if (typeof gtag === 'function') {
-                gtag('event', 'purchase', {
-                    transaction_id: '{{ $order->order_number }}',
-                    currency: '{{ $order->currency }}',
-                    value: {{ $order->total }},
-                });
-            }
-        @endif
         @if (\App\Models\AppSetting::get('meta.pixel_id') ?: config('services.meta.pixel_id'))
             if (typeof fbq === 'function') {
                 fbq('track', 'Purchase', {

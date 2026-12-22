@@ -152,6 +152,19 @@ class AdminAlerts
         ], onceKey: "vendor-unreachable:{$vendor}", onceHours: self::REPEAT_OUTAGE_AFTER_HOURS);
     }
 
+    /**
+     * The GA4 dashboard can't read Google Analytics because the service
+     * account was refused or the API quota ran out.
+     */
+    public function analyticsUnavailable(string $kind, string $message): void
+    {
+        $this->send(fn () => [
+            '🟠 <b>Google Analytics reports are not loading</b>',
+            e($message),
+            '<a href="'.e(route('admin.analytics-ga4')).'">Open the dashboard</a>',
+        ], onceKey: "analytics-unavailable:{$kind}", onceHours: self::REPEAT_OUTAGE_AFTER_HOURS);
+    }
+
     public function stockChecksBroken(string $error): void
     {
         $this->send(fn () => [

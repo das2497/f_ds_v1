@@ -9,6 +9,7 @@ use App\Rules\FullName;
 use App\Rules\UsPhoneNumber;
 use App\Services\Analytics\AttributionService;
 use App\Services\Analytics\EventTracker;
+use App\Services\Analytics\Ga4BrowserEvents;
 use App\Services\Cart\CartResolver;
 use App\Services\Checkout\ShippingTaxService;
 use App\Services\Payment\StripePaymentService;
@@ -28,6 +29,7 @@ class CheckoutController extends Controller
         private readonly StripePaymentService $stripe,
         private readonly EventTracker $tracker,
         private readonly AttributionService $attribution,
+        private readonly Ga4BrowserEvents $ga4Events,
     ) {}
 
     public function show(Request $request): View|RedirectResponse
@@ -42,6 +44,7 @@ class CheckoutController extends Controller
         $subtotal = round($cart->items->sum(fn ($item) => $item->lineTotal()), 2);
 
         $this->tracker->track($request, 'begin_checkout', ['value' => $subtotal, 'currency' => 'USD']);
+        $this->ga4Events->beginCheckout($cart->items, $subtotal);
 
         return view('store.checkout', [
             'cart' => $cart,

@@ -9,13 +9,34 @@
     $metaPixelId = \App\Models\AppSetting::get('meta.pixel_id') ?: config('services.meta.pixel_id');
     $tiktokPixelCode = \App\Models\AppSetting::get('tiktok.pixel_code') ?: config('services.tiktok.pixel_code');
 @endphp
-@if ($consented && $ga4MeasurementId)
-<script async src="https://www.googletagmanager.com/gtag/js?id={{ $ga4MeasurementId }}"></script>
+@if ($ga4MeasurementId)
+@php $ga4Consent = $consented ? 'granted' : 'denied'; @endphp
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
+  // Consent Mode v2, advanced: the GA4 tag loads for every visitor, but
+  // until they accept the cookie banner (analytics_consent=granted) every
+  // signal is denied, so gtag sets no cookies and sends only cookieless
+  // pings, which GA4 uses to model the visits it can't measure. Must run
+  // before gtag.js loads, hence above the <script src>.
+  gtag('consent', 'default', {
+    analytics_storage: '{{ $ga4Consent }}',
+    ad_storage: '{{ $ga4Consent }}',
+    ad_user_data: '{{ $ga4Consent }}',
+    ad_personalization: '{{ $ga4Consent }}',
+    wait_for_update: 500
+  });
+  @unless ($consented)
+  gtag('set', 'ads_data_redaction', true);
+  @endunless
+</script>
+<script async src="https://www.googletagmanager.com/gtag/js?id={{ $ga4MeasurementId }}"></script>
+<script>
   gtag('js', new Date());
   gtag('config', '{{ $ga4MeasurementId }}');
+@foreach (app(\App\Services\Analytics\Ga4BrowserEvents::class)->pending() as $ga4Event)
+  gtag('event', @json($ga4Event['name']), @json($ga4Event['params']));
+@endforeach
 </script>
 @endif
 @if ($consented && $metaPixelId)

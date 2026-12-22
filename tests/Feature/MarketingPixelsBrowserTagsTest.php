@@ -33,13 +33,29 @@ class MarketingPixelsBrowserTagsTest extends TestCase
         $response->assertSee("ttq.load('admin-tiktok-code')", false);
     }
 
-    public function test_the_storefront_shows_no_pixel_tags_without_consent_even_when_configured(): void
+    public function test_without_consent_ga4_runs_cookieless_and_meta_and_tiktok_stay_off(): void
     {
         AppSetting::set('ga4.measurement_id', 'G-ADMINSAVED');
+        AppSetting::set('meta.pixel_id', 'admin-meta-pixel');
+        AppSetting::set('tiktok.pixel_code', 'admin-tiktok-code');
 
         $response = $this->withCookie('analytics_consent', 'denied')->get('/');
 
         $response->assertOk();
-        $response->assertDontSee('googletagmanager.com/gtag/js', false);
+        $response->assertSee("analytics_storage: 'denied'", false);
+        $response->assertSee("ad_user_data: 'denied'", false);
+        $response->assertSee("gtag('set', 'ads_data_redaction', true);", false);
+        $response->assertSee('googletagmanager.com/gtag/js?id=G-ADMINSAVED', false);
+        $response->assertDontSee('fbq(', false);
+        $response->assertDontSee('ttq.load(', false);
+    }
+
+    public function test_visitors_who_have_not_chosen_yet_are_treated_as_denied(): void
+    {
+        AppSetting::set('ga4.measurement_id', 'G-ADMINSAVED');
+
+        $html = $this->get('/')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression("/gtag\\('consent', 'default'.*analytics_storage: 'denied'.*<script async src=\"https:\\/\\/www\\.googletagmanager\\.com/s", $html);
     }
 }

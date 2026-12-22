@@ -7,6 +7,7 @@ use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Analytics\EventTracker;
+use App\Services\Analytics\Ga4BrowserEvents;
 use App\Services\Cart\CartResolver;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,7 @@ class CartController extends Controller
     public function __construct(
         private readonly CartResolver $cartResolver,
         private readonly EventTracker $tracker,
+        private readonly Ga4BrowserEvents $ga4Events,
     ) {}
 
     public function index(Request $request): View
@@ -120,6 +122,7 @@ class CartController extends Controller
             'value' => $variant->price,
             'currency' => 'USD',
         ]);
+        $this->ga4Events->addToCart($variant->loadMissing('product.category'), $quantity);
 
         // The product page's "Buy Now" button submits this same form with an
         // extra `redirect_to=checkout` field (set via the submit button's own

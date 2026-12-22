@@ -3391,6 +3391,35 @@ a.checkout-steps__label:hover { color: var(--color-accent); text-decoration: und
 }
 .stat-delta.up { color: var(--color-positive); }
 .stat-delta.down { color: var(--color-danger); }
+.stat-delta.flat { color: var(--color-text-muted); }
+
+/* Purchase funnel and revenue-share bars on the analytics dashboard */
+.ecom-funnel__step + .ecom-funnel__step { margin-top: 0.9rem; }
+.ecom-funnel__track {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  overflow: hidden;
+}
+.ecom-funnel__bar {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+.ecom-funnel__step:last-child .ecom-funnel__bar { background: var(--color-success); }
+.ecom-funnel__drop { margin-top: 0.25rem; color: var(--color-text-muted); }
+.ecom-share {
+  height: 4px;
+  margin-top: 0.3rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  overflow: hidden;
+}
+.ecom-share > span { display: block; height: 100%; background: var(--color-accent); }
+.stat-spark { height: 34px; margin-top: 0.5rem; }
+.ga4-bars > li + li { margin-top: 0.9rem; }
+.ga4-toolbar .form-control-sm[type="date"] { width: 9.5rem; }
+.ga4-drill-table td, .ga4-drill-table th { padding: 0.35rem 0.5rem; }
 
 .chart-card {
   background: var(--color-surface);

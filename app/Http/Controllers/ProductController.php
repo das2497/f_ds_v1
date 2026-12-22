@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Subcategory;
 use App\Services\Analytics\AttributionService;
 use App\Services\Analytics\EventTracker;
+use App\Services\Analytics\Ga4BrowserEvents;
 use App\Services\Search\CategorySuggester;
 use App\Services\Search\SpellingCorrector;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,6 +25,7 @@ class ProductController extends Controller
         private readonly EventTracker $tracker,
         private readonly AttributionService $attribution,
         private readonly SpellingCorrector $spelling,
+        private readonly Ga4BrowserEvents $ga4Events,
     ) {}
 
     private const SUGGESTION_LIMIT = 6;
@@ -216,6 +218,7 @@ class ProductController extends Controller
         ]);
 
         $this->tracker->track($request, 'view_item', ['product_id' => $product->id]);
+        $this->ga4Events->viewItem($product);
 
         return view('store.product-detail', compact('product', 'related'));
     }

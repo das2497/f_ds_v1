@@ -12,6 +12,7 @@ use App\Observers\ProductDescriptionImageObserver;
 use App\Observers\ProductSheetObserver;
 use App\Observers\ProductVariantSheetObserver;
 use App\Services\Alerts\SheetSyncErrors;
+use App\Services\Analytics\Ga4BrowserEvents;
 use App\Services\Cart\CartResolver;
 use App\Services\SiteAddress;
 use Illuminate\Log\Events\MessageLogged;
@@ -27,7 +28,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(Ga4BrowserEvents::class);
     }
 
     /**

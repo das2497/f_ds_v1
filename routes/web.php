@@ -190,6 +190,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::get('/analytics-demand', [AnalyticsDemandController::class, 'index'])->name('analytics-demand');
     Route::get('/analytics-ga4', [Ga4DashboardController::class, 'index'])->name('analytics-ga4');
     Route::get('/analytics-ga4/realtime', [Ga4DashboardController::class, 'realtime'])->name('analytics-ga4.realtime');
+    Route::post('/analytics-ga4/refresh', [Ga4DashboardController::class, 'refresh'])->middleware('throttle:6,1')->name('analytics-ga4.refresh');
+    Route::get('/analytics-ga4/channel-pages', [Ga4DashboardController::class, 'channelPages'])->middleware('throttle:30,1')->name('analytics-ga4.channel-pages');
+    Route::get('/analytics-ga4/export', [Ga4DashboardController::class, 'export'])->middleware('throttle:10,1')->name('analytics-ga4.export');
 
     Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
     Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
