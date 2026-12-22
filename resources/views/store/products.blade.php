@@ -120,6 +120,7 @@
         <select name="sort" id="sortSelect" class="form-select form-select-sm" style="width:auto"
                 aria-label="Sort products by" onchange="this.form.submit()">
           <option value="newest" @selected($sort === 'newest')>Newest</option>
+          <option value="trending" @selected($sort === 'trending')>Trending</option>
           <option value="price_asc" @selected($sort === 'price_asc')>Price: Low to High</option>
           <option value="price_desc" @selected($sort === 'price_desc')>Price: High to Low</option>
           <option value="name_asc" @selected($sort === 'name_asc')>Name: A–Z</option>

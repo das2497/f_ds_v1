@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -102,5 +103,67 @@ class ProductListingFilterTest extends TestCase
         $response = $this->get(route('products.index', ['sort' => 'not-a-real-sort']));
 
         $response->assertOk();
+    }
+
+    public function test_trending_sort_ranks_recent_best_sellers_first_then_newest(): void
+    {
+        $bestSeller = $this->productCreatedDaysAgo('Best Seller Widget', 20);
+        $newest = $this->productCreatedDaysAgo('Newest Widget', 1);
+        $cancelledSale = $this->productCreatedDaysAgo('Cancelled Sale Widget', 5);
+        $oldSale = $this->productCreatedDaysAgo('Old Sale Widget', 10);
+
+        $this->sell($bestSeller, quantity: 3, status: 'paid', daysAgo: 2);
+        $this->sell($cancelledSale, quantity: 10, status: 'cancelled', daysAgo: 2);
+        $this->sell($oldSale, quantity: 20, status: 'paid', daysAgo: 45);
+
+        $response = $this->get(route('products.index', ['sort' => 'trending']));
+
+        $response->assertOk();
+        $response->assertSeeInOrder([$bestSeller->title, $newest->title, $cancelledSale->title, $oldSale->title]);
+    }
+
+    private function productCreatedDaysAgo(string $title, int $daysAgo): Product
+    {
+        $product = $this->product(['title' => $title, 'slug' => str($title)->slug()->toString(), 'price' => 10]);
+        $product->forceFill(['created_at' => now()->subDays($daysAgo)])->save();
+
+        return $product;
+    }
+
+    private function sell(Product $product, int $quantity, string $status, int $daysAgo): void
+    {
+        $variant = $product->variants()->create([
+            'sku' => 'SHB-'.$product->id, 'option_label' => 'Default', 'cost_price' => 5,
+            'stock_status' => 'in_stock', 'is_active' => true,
+        ]);
+
+        $order = Order::create([
+            'order_number' => 'SHB-'.random_int(10000, 99999),
+            'email' => 'customer@example.com',
+            'shipping_name' => 'Jane Doe',
+            'shipping_address_line1' => '123 Main St',
+            'shipping_city' => 'Austin',
+            'shipping_state' => 'TX',
+            'shipping_zip' => '78701',
+            'shipping_country' => 'US',
+            'shipping_method' => 'standard',
+            'subtotal' => 10 * $quantity,
+            'shipping_total' => 0,
+            'tax_total' => 0,
+            'total' => 10 * $quantity,
+            'currency' => 'USD',
+            'status' => $status,
+        ]);
+        $order->forceFill(['created_at' => now()->subDays($daysAgo)])->save();
+
+        $order->items()->create([
+            'product_variant_id' => $variant->id,
+            'product_title' => $product->title,
+            'sku' => $variant->sku,
+            'unit_price' => 10,
+            'unit_cost' => 5,
+            'quantity' => $quantity,
+            'line_total' => 10 * $quantity,
+        ]);
     }
 }

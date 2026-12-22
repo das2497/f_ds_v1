@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\AnalyticsDemandLog;
 use App\Models\Category;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Subcategory;
 use App\Services\Analytics\AttributionService;
 use App\Services\Analytics\EventTracker;
 use App\Services\Search\CategorySuggester;
 use App\Services\Search\SpellingCorrector;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -26,7 +28,13 @@ class ProductController extends Controller
 
     private const SUGGESTION_LIMIT = 6;
 
-    private const SORT_OPTIONS = ['newest', 'price_asc', 'price_desc', 'name_asc'];
+    private const SORT_OPTIONS = ['newest', 'trending', 'price_asc', 'price_desc', 'name_asc'];
+
+    /** How far back "Trending" looks when counting units sold. */
+    private const TRENDING_WINDOW_DAYS = 30;
+
+    /** Order statuses that count as a sale — the same set the admin dashboard uses. */
+    private const SOLD_ORDER_STATUSES = ['paid', 'refunded'];
 
     public function index(Request $request): View
     {
@@ -63,6 +71,7 @@ class ProductController extends Controller
             ->when($sort === 'price_desc', fn ($q) => $q->orderByDesc('price'))
             ->when($sort === 'name_asc', fn ($q) => $q->orderBy('title'))
             ->when($sort === 'newest', fn ($q) => $q->latest())
+            ->when($sort === 'trending', fn ($q) => $this->orderByTrending($q))
             ->paginate(20)
             ->withQueryString();
 
@@ -101,6 +110,30 @@ class ProductController extends Controller
             'products', 'category', 'subcategory', 'allCategories', 'subcategories',
             'sort', 'minPrice', 'maxPrice', 'inStockOnly', 'onSale', 'correctedTerm'
         ));
+    }
+
+    /**
+     * Best sellers of the last TRENDING_WINDOW_DAYS days first (by units sold),
+     * then everything else newest first, so the page is never empty while
+     * there are few orders.
+     *
+     * @param  Builder<Product>  $query
+     */
+    private function orderByTrending(Builder $query): void
+    {
+        $unitsSold = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->join('product_variants', 'product_variants.id', '=', 'order_items.product_variant_id')
+            ->whereIn('orders.status', self::SOLD_ORDER_STATUSES)
+            ->where('orders.created_at', '>=', now()->subDays(self::TRENDING_WINDOW_DAYS))
+            ->groupBy('product_variants.product_id')
+            ->selectRaw('product_variants.product_id as trending_product_id, SUM(order_items.quantity) as units_sold');
+
+        $query->leftJoinSub($unitsSold, 'trending_sales', 'trending_sales.trending_product_id', '=', 'products.id')
+            ->select('products.*')
+            ->orderByRaw('COALESCE(trending_sales.units_sold, 0) DESC')
+            ->orderByDesc('products.created_at')
+            ->orderByDesc('products.id');
     }
 
     /**

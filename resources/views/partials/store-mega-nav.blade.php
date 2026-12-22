@@ -3,6 +3,7 @@
     $onProducts = request()->routeIs('products.index');
     $onDeals = $onProducts && request()->boolean('deals');
     $onNewArrivals = $onProducts && ! $activeCategory && ! $onDeals && request('sort') === 'newest';
+    $onTrending = $onProducts && ! $activeCategory && ! $onDeals && request('sort') === 'trending';
     $onCustomPrints = request()->routeIs('custom-prints.*');
 @endphp
 <nav class="mega-nav d-none d-lg-block" aria-label="Store navigation">
@@ -26,7 +27,7 @@
       </li>
       <li class="mega-nav__item"><a href="{{ route('home') }}" class="mega-nav__link @if (request()->routeIs('home')) active @endif" @if (request()->routeIs('home')) aria-current="page" @endif>Home</a></li>
       <li class="mega-nav__item"><a href="{{ route('products.index', ['sort' => 'newest']) }}" class="mega-nav__link @if ($onNewArrivals) active @endif" @if ($onNewArrivals) aria-current="page" @endif>New arrivals</a></li>
-      <li class="mega-nav__item"><a href="{{ route('home') }}#featured-products" class="mega-nav__link">Trending</a></li>
+      <li class="mega-nav__item"><a href="{{ route('products.index', ['sort' => 'trending']) }}" class="mega-nav__link @if ($onTrending) active @endif" @if ($onTrending) aria-current="page" @endif>Trending</a></li>
       <li class="mega-nav__item"><a href="{{ route('custom-prints.index') }}" class="mega-nav__link @if ($onCustomPrints) active @endif" @if ($onCustomPrints) aria-current="page" @endif>Custom prints</a></li>
       <li class="mega-nav__item"><a href="{{ route('products.index', ['deals' => 1]) }}" class="mega-nav__link mega-nav__link--deals @if ($onDeals) active @endif" @if ($onDeals) aria-current="page" @endif>Deals</a></li>
       <li class="mega-nav__item mega-nav__item--end"><a href="{{ route('contact') }}" class="mega-nav__link mega-nav__link--muted @if (request()->routeIs('contact')) active @endif" @if (request()->routeIs('contact')) aria-current="page" @endif>Help &amp; support</a></li>
