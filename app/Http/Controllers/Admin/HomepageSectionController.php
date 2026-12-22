@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\HomepageHeroPanel;
 use App\Models\HomepageSection;
 use App\Models\HomepageSectionItem;
 use App\Services\Images\ImageOptimizer;
@@ -17,9 +18,10 @@ class HomepageSectionController extends Controller
 
     public function index(): View
     {
+        $heroPanels = HomepageHeroPanel::allSlots();
         $sections = HomepageSection::with('items')->orderBy('sort_order')->get();
 
-        return view('admin.homepage-settings', compact('sections'));
+        return view('admin.homepage-settings', compact('heroPanels', 'sections'));
     }
 
     public function store(Request $request): RedirectResponse

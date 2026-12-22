@@ -17,34 +17,41 @@
 
 <section class="home-hero py-4" aria-label="Welcome">
   <div class="container">
+    @php
+      $heroMain = $heroPanels[\App\Models\HomepageHeroPanel::SLOT_MAIN];
+      $heroPromos = $heroPanels->except(\App\Models\HomepageHeroPanel::SLOT_MAIN);
+    @endphp
     <div class="home-hero-grid">
-      <div class="home-hero-main">
+      <div class="home-hero-main" style="background-color: {{ $heroMain->background_color }}; --hero-text: {{ $heroMain->text_color }}">
         <div class="home-hero-main-copy">
-          <div class="home-hero-eyebrow">A world of smart finds</div>
-          <h1 class="home-hero-title">Smart finds.<br>All in one place.</h1>
-          <p class="home-hero-lead">Discover handpicked products across the {{ $storeName }} family of stores.</p>
-          <a href="{{ route('products.index') }}" class="btn btn-accent btn-lg home-hero-cta">Explore our stores</a>
+          @if ($heroMain->eyebrow)
+            <div class="home-hero-eyebrow">{{ $heroMain->eyebrow }}</div>
+          @endif
+          <h1 class="home-hero-title">{!! nl2br(e($heroMain->title), false) !!}</h1>
+          @if ($heroMain->body)
+            <p class="home-hero-lead">{{ $heroMain->body }}</p>
+          @endif
+          @if ($heroMain->link_label)
+            <a href="{{ $heroMain->linkHref() }}" class="btn btn-accent btn-lg home-hero-cta">{{ $heroMain->link_label }}</a>
+          @endif
         </div>
-        <img src="{{ asset('images/hero/hero-main.jpg') }}" alt="" class="home-hero-main-media" fetchpriority="high">
+        <img src="{{ $heroMain->imageUrl() }}" alt="" class="home-hero-main-media" fetchpriority="high">
       </div>
 
-      <a href="{{ route('products.index', ['deals' => 1]) }}" class="home-hero-promo home-hero-promo--holiday">
-        <span class="home-hero-promo-copy">
-          <span class="home-hero-promo-eyebrow">Holiday season</span>
-          <span class="home-hero-promo-title">Christmas deals</span>
-          <span class="home-hero-promo-link">Shop festive finds</span>
-        </span>
-        <img src="{{ asset('images/hero/hero-holiday.jpg') }}" alt="" class="home-hero-promo-media" loading="lazy" decoding="async">
-      </a>
-
-      <a href="{{ route('products.index', ['q' => 'pet']) }}" class="home-hero-promo home-hero-promo--pets">
-        <span class="home-hero-promo-copy">
-          <span class="home-hero-promo-eyebrow">Pet store</span>
-          <span class="home-hero-promo-title">Happy paws.<br>Happy days.</span>
-          <span class="home-hero-promo-link">Shop pet favorites</span>
-        </span>
-        <img src="{{ asset('images/hero/hero-pets.jpg') }}" alt="" class="home-hero-promo-media" loading="lazy" decoding="async">
-      </a>
+      @foreach ($heroPromos as $promo)
+        <a href="{{ $promo->linkHref() }}" class="home-hero-promo" style="background-color: {{ $promo->background_color }}; color: {{ $promo->text_color }}">
+          <span class="home-hero-promo-copy">
+            @if ($promo->eyebrow)
+              <span class="home-hero-promo-eyebrow">{{ $promo->eyebrow }}</span>
+            @endif
+            <span class="home-hero-promo-title">{!! nl2br(e($promo->title), false) !!}</span>
+            @if ($promo->link_label)
+              <span class="home-hero-promo-link">{{ $promo->link_label }}</span>
+            @endif
+          </span>
+          <img src="{{ $promo->imageUrl() }}" alt="" class="home-hero-promo-media" loading="lazy" decoding="async">
+        </a>
+      @endforeach
     </div>
   </div>
 </section>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HomepageHeroPanel;
 use App\Models\HomepageSection;
 use App\Models\Product;
 use Illuminate\View\View;
@@ -23,6 +24,8 @@ class HomeController extends Controller
             ->orderBy('sort_order')
             ->get();
 
-        return view('store.home', compact('featuredProducts', 'homepageSections'));
+        $heroPanels = HomepageHeroPanel::allSlots();
+
+        return view('store.home', compact('heroPanels', 'featuredProducts', 'homepageSections'));
     }
 }

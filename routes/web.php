@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\ContactMessageController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\Ga4DashboardController;
+use App\Http\Controllers\Admin\HomepageHeroController;
 use App\Http\Controllers\Admin\HomepageSectionController;
 use App\Http\Controllers\Admin\ImageTemplateSettingsController;
 use App\Http\Controllers\Admin\MaintenanceController as AdminMaintenanceController;
@@ -204,6 +205,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::delete('/product-page-sections', [ProductStoryTemplateController::class, 'destroy'])->name('product-story.destroy');
 
     Route::get('/homepage-settings', [HomepageSectionController::class, 'index'])->name('homepage-settings.index');
+    Route::put('/homepage-hero/{slot}', [HomepageHeroController::class, 'update'])->whereIn('slot', ['main', 'promo_top', 'promo_bottom'])->name('homepage-hero.update');
 
     Route::post('/homepage-sections', [HomepageSectionController::class, 'store'])->name('homepage-sections.store');
     Route::put('/homepage-sections/{homepageSection}', [HomepageSectionController::class, 'update'])->name('homepage-sections.update');

@@ -294,7 +294,8 @@ body {
   letter-spacing: 0.02em;
 }
 
-/* ---------- Home hero (main panel + two promo cards + trust strip) ---------- */
+/* ---------- Home hero (main panel + two promo cards; text, colors and
+   images are edited in admin Homepage Settings) ---------- */
 
 .home-hero-grid {
   display: grid;
@@ -342,7 +343,7 @@ body {
   font-weight: 800;
   line-height: 1.08;
   letter-spacing: -0.03em;
-  color: #172554;
+  color: var(--hero-text, #172554);
   margin-bottom: 1.25rem;
 }
 .home-hero-lead {
@@ -361,8 +362,6 @@ body {
   overflow: hidden;
   text-decoration: none;
 }
-.home-hero-promo--holiday { background: #6E1F27; color: #fff; }
-.home-hero-promo--pets { background: #E3ECFB; color: #172554; }
 .home-hero-promo-media {
   position: absolute;
   inset: 0 0 0 auto;
@@ -381,7 +380,6 @@ body {
   max-width: 62%;
 }
 .home-hero-promo-eyebrow { font-size: 0.72rem; margin-bottom: 0.6rem; }
-.home-hero-promo--pets .home-hero-promo-eyebrow { color: #172554; }
 .home-hero-promo-title {
   display: block;
   font-size: 1.6rem;
@@ -389,7 +387,6 @@ body {
   line-height: 1.15;
   margin-bottom: 1rem;
 }
-.home-hero-promo--pets .home-hero-promo-title { font-weight: 600; }
 .home-hero-promo-link {
   font-weight: 700;
   text-decoration: underline;

@@ -3,6 +3,95 @@
         <div class="alert alert-success">{{ session('status') }}</div>
     @endif
 
+    @if ($errors->any())
+        <div class="alert alert-danger">
+            @foreach ($errors->all() as $error)
+                <div>{{ $error }}</div>
+            @endforeach
+        </div>
+    @endif
+
+    <h2 class="h5 mb-3">Hero Banner</h2>
+
+    <div class="card-surface p-3 mb-3 d-flex flex-row align-items-start gap-2">
+        <i class="bi bi-info-circle text-accent"></i>
+        <div class="small text-muted-slate">
+            The big banner at the top of the homepage: a <strong>main panel</strong> and two <strong>promo cards</strong> beside it. Press <strong>Enter</strong> in a title to start a new line. Images: JPG/PNG/WEBP, max 3&nbsp;MB — wide photos work best, the subject on the right side. Links can be a path like <code>/products?deals=1</code> or a full URL.
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        @foreach ($heroPanels as $slot => $panel)
+            <div class="col-12 col-xl-4">
+                <form action="{{ route('admin.homepage-hero.update', $slot) }}" method="POST" enctype="multipart/form-data" class="card-surface p-3 h-100">
+                    @csrf @method('PUT')
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h3 class="h6 fw-bold mb-0">{{ $panel->label() }}</h3>
+                        @unless ($panel->exists)
+                            <span class="badge-status-hold">Default</span>
+                        @endunless
+                    </div>
+
+                    <div class="mb-3 rounded overflow-hidden d-flex align-items-center" style="height:110px;background:{{ $panel->background_color }};color:{{ $panel->text_color }}">
+                        <div class="px-3 small fw-bold" style="flex:1;min-width:0">{!! nl2br(e($panel->title), false) !!}</div>
+                        <img src="{{ $panel->imageUrl() }}" alt="" style="width:50%;height:100%;object-fit:cover">
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <label class="form-label small mb-1" for="hero-eyebrow-{{ $slot }}">Small heading</label>
+                            <input type="text" name="eyebrow" id="hero-eyebrow-{{ $slot }}" class="form-control form-control-sm" value="{{ $panel->eyebrow }}" maxlength="60">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small mb-1" for="hero-title-{{ $slot }}">Title</label>
+                            <textarea name="title" id="hero-title-{{ $slot }}" class="form-control form-control-sm" rows="2" maxlength="120" required>{{ $panel->title }}</textarea>
+                        </div>
+                        @if ($panel->isMain())
+                            <div class="col-12">
+                                <label class="form-label small mb-1" for="hero-body-{{ $slot }}">Description</label>
+                                <textarea name="body" id="hero-body-{{ $slot }}" class="form-control form-control-sm" rows="2" maxlength="300">{{ $panel->body }}</textarea>
+                            </div>
+                        @endif
+                        <div class="col-6">
+                            <label class="form-label small mb-1" for="hero-link-label-{{ $slot }}">{{ $panel->isMain() ? 'Button text' : 'Link text' }}</label>
+                            <input type="text" name="link_label" id="hero-link-label-{{ $slot }}" class="form-control form-control-sm" value="{{ $panel->link_label }}" maxlength="40">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small mb-1" for="hero-link-url-{{ $slot }}">Link URL</label>
+                            <input type="text" name="link_url" id="hero-link-url-{{ $slot }}" class="form-control form-control-sm" value="{{ $panel->link_url }}" placeholder="/products">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small mb-1" for="hero-bg-{{ $slot }}">Background color</label>
+                            <input type="color" name="background_color" id="hero-bg-{{ $slot }}" class="form-control form-control-color" value="{{ $panel->background_color }}">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small mb-1" for="hero-text-{{ $slot }}">{{ $panel->isMain() ? 'Title color' : 'Text color' }}</label>
+                            <input type="color" name="text_color" id="hero-text-{{ $slot }}" class="form-control form-control-color" value="{{ $panel->text_color }}">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small mb-1" for="hero-image-{{ $slot }}">Replace image <span class="text-muted-slate">(optional)</span></label>
+                            <input type="file" name="image" id="hero-image-{{ $slot }}" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp">
+                        </div>
+                        @if ($panel->image_path)
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="remove_image" value="1" id="hero-remove-{{ $slot }}">
+                                    <label class="form-check-label small" for="hero-remove-{{ $slot }}">Go back to the default image</label>
+                                </div>
+                            </div>
+                        @endif
+                    </div>
+
+                    <div class="mt-3 text-end">
+                        <button type="submit" class="btn btn-accent btn-sm">Save {{ strtolower($panel->label()) }}</button>
+                    </div>
+                </form>
+            </div>
+        @endforeach
+    </div>
+
+    <hr class="my-5">
+
     <h2 class="h5 mb-3">Homepage Card Sections</h2>
 
     <div class="card-surface p-3 mb-3 d-flex flex-row align-items-start gap-2">
