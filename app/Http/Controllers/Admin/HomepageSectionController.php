@@ -9,10 +9,18 @@ use App\Services\Images\ImageOptimizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\View\View;
 
 class HomepageSectionController extends Controller
 {
     public function __construct(private readonly ImageOptimizer $imageOptimizer) {}
+
+    public function index(): View
+    {
+        $sections = HomepageSection::with('items')->orderBy('sort_order')->get();
+
+        return view('admin.homepage-settings', compact('sections'));
+    }
 
     public function store(Request $request): RedirectResponse
     {

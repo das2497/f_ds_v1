@@ -25,6 +25,16 @@ class HomepageSectionManagementTest extends TestCase
         return $user;
     }
 
+    public function test_the_homepage_settings_page_lists_sections_without_carousel_slides(): void
+    {
+        HomepageSection::factory()->create(['title' => 'Plug in with our electronics']);
+
+        $this->actingAs($this->admin())->get(route('admin.homepage-settings.index'))
+            ->assertOk()
+            ->assertSee('Plug in with our electronics')
+            ->assertDontSee('Add Slide');
+    }
+
     public function test_an_admin_can_create_a_homepage_section(): void
     {
         $response = $this->actingAs($this->admin())->post(route('admin.homepage-sections.store'), [

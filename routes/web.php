@@ -9,7 +9,6 @@ use App\Http\Controllers\Admin\AliExpressProductSyncController;
 use App\Http\Controllers\Admin\AnalyticsDemandController;
 use App\Http\Controllers\Admin\AnalyticsUtmController;
 use App\Http\Controllers\Admin\AuditLogController as AdminAuditLogController;
-use App\Http\Controllers\Admin\CarouselSlideController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\ContactMessageController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
@@ -204,13 +203,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::put('/product-page-sections', [ProductStoryTemplateController::class, 'update'])->name('product-story.update');
     Route::delete('/product-page-sections', [ProductStoryTemplateController::class, 'destroy'])->name('product-story.destroy');
 
-    Route::get('/carousel', [CarouselSlideController::class, 'index'])->name('carousel.index');
-    Route::put('/carousel/settings', [CarouselSlideController::class, 'updateSettings'])->name('carousel.settings.update');
-    Route::put('/carousel/bulk-dimensions', [CarouselSlideController::class, 'bulkUpdateDimensions'])->name('carousel.bulk-dimensions.update');
-    Route::post('/carousel', [CarouselSlideController::class, 'store'])->name('carousel.store');
-    Route::put('/carousel/{carousel}', [CarouselSlideController::class, 'update'])->name('carousel.update');
-    Route::delete('/carousel/{carousel}', [CarouselSlideController::class, 'destroy'])->name('carousel.destroy');
-    Route::post('/carousel/{carousel}/move', [CarouselSlideController::class, 'move'])->name('carousel.move');
+    Route::get('/homepage-settings', [HomepageSectionController::class, 'index'])->name('homepage-settings.index');
 
     Route::post('/homepage-sections', [HomepageSectionController::class, 'store'])->name('homepage-sections.store');
     Route::put('/homepage-sections/{homepageSection}', [HomepageSectionController::class, 'update'])->name('homepage-sections.update');

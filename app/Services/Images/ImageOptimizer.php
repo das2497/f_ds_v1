@@ -30,8 +30,7 @@ class ImageOptimizer
      * ImageTemplateSettingsController) onto the result — only pass true for
      * a product/variant photo the admin square-cropped in the browser (see
      * admin-image-crop.js); it stays false for every other caller
-     * (homepage sections, carousel slides, …), whose images aren't
-     * square-cropped and would just get the overlay stretched over them.
+     * (homepage sections, …), whose images aren't square-cropped and would just get the overlay stretched over them.
      */
     public function store(UploadedFile $file, string $directory, string $disk = 'public', bool $applyTemplate = false): string
     {

@@ -61,8 +61,7 @@ class ImageOptimizerTest extends TestCase
 
     public function test_it_does_not_apply_the_template_unless_asked_to(): void
     {
-        // Homepage sections / carousel slides call store() without
-        // applyTemplate — they're not square-cropped, so stamping the
+        // Homepage sections call store() without applyTemplate — they're not square-cropped, so stamping the
         // overlay on them would just stretch it over the wrong shape.
         Storage::fake('public');
 

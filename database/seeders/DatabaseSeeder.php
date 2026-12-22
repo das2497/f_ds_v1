@@ -20,7 +20,6 @@ class DatabaseSeeder extends Seeder
             RoleSeeder::class,
             CategorySeeder::class,
             USAStateTaxSeeder::class,
-            CarouselSlideSeeder::class,
         ]);
 
         $seedUsers = [
