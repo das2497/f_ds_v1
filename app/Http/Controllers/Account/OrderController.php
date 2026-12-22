@@ -22,7 +22,7 @@ class OrderController extends Controller
         // guessing another order's ID (even sequential, low ones) 403s.
         abort_unless($order->user_id === $request->user()->id, 403);
 
-        $order->load('items', 'vendorOrders', 'refunds');
+        $order->load('items', 'vendorOrders.shipments', 'vendorOrders.items.orderItem', 'refunds');
 
         return view('account.order-detail', compact('order'));
     }

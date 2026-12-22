@@ -3,7 +3,7 @@
 namespace App\Mail;
 
 use App\Models\Order;
-use App\Models\VendorOrder;
+use App\Models\VendorShipment;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -15,7 +15,7 @@ class OrderTrackingMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public Order $order, public VendorOrder $vendorOrder) {}
+    public function __construct(public Order $order, public VendorShipment $shipment) {}
 
     public function envelope(): Envelope
     {

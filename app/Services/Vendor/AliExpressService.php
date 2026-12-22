@@ -1183,7 +1183,7 @@ class AliExpressService
      * ID one submission was split into. Null when AliExpress can't be
      * reached or knows none of them.
      *
-     * @return array{vendor_status: ?string, tracking_number: ?string, carrier: ?string, tracking_url: ?string}|null
+     * @return array{vendor_status: ?string, packages: list<array{external_order_id: ?string, tracking_number: string, carrier: ?string, tracking_url: ?string, product_ids: list<string>}>}|null
      */
     public function getTracking(string $internalReference, ?string $externalOrderId = null): ?array
     {
@@ -1194,8 +1194,8 @@ class AliExpressService
         }
 
         $statuses = [];
-        $trackingNumbers = [];
-        $carriers = [];
+        $packages = [];
+        $hasUnreadOrder = false;
 
         foreach ($orderIds as $orderId) {
             try {
@@ -1203,20 +1203,38 @@ class AliExpressService
                     'single_order_query' => json_encode(['order_id' => $orderId]),
                 ]);
             } catch (\Throwable) {
+                $hasUnreadOrder = true;
+
                 continue;
             }
 
             $order = $result['result'] ?? null;
 
             if (! is_array($order)) {
+                $hasUnreadOrder = true;
+
                 continue;
             }
 
             $statuses[] = $order['order_status'] ?? null;
 
-            foreach ($this->listOf($order['logistics_info_list'] ?? null) as $logistics) {
-                $trackingNumbers[] = $logistics['logistics_no'] ?? null;
-                $carriers[] = $logistics['logistics_service'] ?? null;
+            $logistics = collect($this->listOf($order['logistics_info_list'] ?? null))
+                ->filter(fn ($info) => filled($info['logistics_no'] ?? null))
+                ->unique('logistics_no');
+
+            // An order sent in several packages doesn't say what is in which.
+            $productIds = $logistics->count() === 1
+                ? collect($this->listOf($order['child_order_list'] ?? null))->pluck('product_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all()
+                : [];
+
+            foreach ($logistics as $info) {
+                $packages[] = [
+                    'external_order_id' => $orderId,
+                    'tracking_number' => trim((string) $info['logistics_no']),
+                    'carrier' => filled($info['logistics_service'] ?? null) ? (string) $info['logistics_service'] : null,
+                    'tracking_url' => null,
+                    'product_ids' => $productIds,
+                ];
             }
         }
 
@@ -1224,17 +1242,16 @@ class AliExpressService
             return null;
         }
 
+        // Every split order has to be finished for the whole submission to
+        // count as finished; otherwise report the first still open.
         $statuses = array_values(array_unique(array_filter($statuses)));
-        $trackingNumbers = array_values(array_unique(array_filter($trackingNumbers)));
-        $carriers = array_values(array_unique(array_filter($carriers)));
+        $status = collect($statuses)->first(fn ($status) => $status !== 'FINISH') ?? $statuses[0] ?? null;
 
         return [
-            // Every split order has to be finished for the whole submission
-            // to count as finished; otherwise report the first still open.
-            'vendor_status' => count($statuses) === 1 ? $statuses[0] : (collect($statuses)->first(fn ($status) => $status !== 'FINISH') ?? 'FINISH'),
-            'tracking_number' => $trackingNumbers !== [] ? implode(',', $trackingNumbers) : null,
-            'carrier' => $carriers !== [] ? implode(', ', $carriers) : null,
-            'tracking_url' => null,
+            // A finished order is never checked again, so don't call it that
+            // while one of its parts couldn't be read.
+            'vendor_status' => $status === 'FINISH' && $hasUnreadOrder ? null : $status,
+            'packages' => $packages,
         ];
     }
 

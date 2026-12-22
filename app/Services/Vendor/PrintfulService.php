@@ -389,10 +389,10 @@ class PrintfulService
     }
 
     /**
-     * Status + tracking from the order's latest shipment. Printful orders
+     * Status + tracking for each of the order's shipments. Printful orders
      * are looked up by our internal reference (their `external_id`).
      *
-     * @return array{vendor_status: ?string, tracking_number: ?string, carrier: ?string, tracking_url: ?string}|null
+     * @return array{vendor_status: ?string, packages: list<array{external_order_id: ?string, tracking_number: string, carrier: ?string, tracking_url: ?string}>}|null
      */
     public function getTracking(string $internalReference, ?string $externalOrderId = null): ?array
     {
@@ -402,13 +402,18 @@ class PrintfulService
             return null;
         }
 
-        $shipment = collect($order['shipments'] ?? [])->last(fn ($shipment) => filled($shipment['tracking_number'] ?? null));
-
         return [
             'vendor_status' => filled($order['status'] ?? null) ? strtoupper((string) $order['status']) : null,
-            'tracking_number' => $shipment['tracking_number'] ?? null,
-            'carrier' => $shipment['carrier'] ?? null,
-            'tracking_url' => $shipment['tracking_url'] ?? null,
+            'packages' => collect($order['shipments'] ?? [])
+                ->filter(fn ($shipment) => filled($shipment['tracking_number'] ?? null))
+                ->map(fn ($shipment) => [
+                    'external_order_id' => filled($externalOrderId) ? $externalOrderId : null,
+                    'tracking_number' => trim((string) $shipment['tracking_number']),
+                    'carrier' => $shipment['carrier'] ?? null,
+                    'tracking_url' => $shipment['tracking_url'] ?? null,
+                ])
+                ->values()
+                ->all(),
         ];
     }
 

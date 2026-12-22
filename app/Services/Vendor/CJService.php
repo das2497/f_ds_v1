@@ -608,7 +608,7 @@ class CJService
      * resolve by internal_reference. Null when CJ can't be reached or
      * doesn't know the order.
      *
-     * @return array{vendor_status: ?string, tracking_number: ?string, carrier: ?string, tracking_url: ?string}|null
+     * @return array{vendor_status: ?string, packages: list<array{external_order_id: ?string, tracking_number: string, carrier: ?string, tracking_url: ?string}>}|null
      */
     public function getTracking(string $internalReference, ?string $externalOrderId = null): ?array
     {
@@ -628,9 +628,12 @@ class CJService
 
         return [
             'vendor_status' => filled($order['orderStatus'] ?? null) ? (string) $order['orderStatus'] : null,
-            'tracking_number' => filled($order['trackNumber'] ?? null) ? (string) $order['trackNumber'] : null,
-            'carrier' => collect([$order['trackingProvider'] ?? null, $order['logisticName'] ?? null])->first(fn ($value) => filled($value)),
-            'tracking_url' => filled($order['trackingUrl'] ?? null) ? (string) $order['trackingUrl'] : null,
+            'packages' => blank($order['trackNumber'] ?? null) ? [] : [[
+                'external_order_id' => filled($externalOrderId) ? $externalOrderId : null,
+                'tracking_number' => trim((string) $order['trackNumber']),
+                'carrier' => collect([$order['trackingProvider'] ?? null, $order['logisticName'] ?? null])->first(fn ($value) => filled($value)),
+                'tracking_url' => filled($order['trackingUrl'] ?? null) ? (string) $order['trackingUrl'] : null,
+            ]],
         ];
     }
 

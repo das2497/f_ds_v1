@@ -7,6 +7,7 @@ use App\Mail\OrderTrackingMail;
 use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Models\VendorOrder;
+use App\Models\VendorShipment;
 use App\Services\Alerts\AdminAlerts;
 use App\Services\Vendor\AliExpressService;
 use App\Services\Vendor\CJService;
@@ -202,46 +203,178 @@ class FulfillmentEngine
     }
 
     /**
-     * Saves status/tracking onto a vendor order — from the sync above or
-     * typed in by an admin. A tracking number appearing for the first time
-     * marks it shipped and emails the customer exactly once.
+     * Saves what the vendor reported: its order status, and one shipment per
+     * package. A package seen for the first time emails the customer.
      *
-     * @param  array{vendor_status?: ?string, tracking_number?: ?string, carrier?: ?string, tracking_url?: ?string}  $tracking
+     * @param  array{vendor_status?: ?string, packages?: list<array{external_order_id: ?string, tracking_number: string, carrier: ?string, tracking_url: ?string, product_ids?: list<string>}>}  $tracking
+     * @return bool whether anything changed
      */
     public function recordTracking(VendorOrder $vendorOrder, array $tracking): bool
     {
-        $changes = collect($tracking)
-            ->only(['vendor_status', 'tracking_number', 'carrier', 'tracking_url'])
-            ->filter(fn ($value) => filled($value))
-            ->map(fn ($value) => trim((string) $value))
-            ->all();
+        $hasNewStatus = false;
 
-        if (filled($changes['tracking_number'] ?? null) && ! $vendorOrder->shipped_at) {
-            $changes['shipped_at'] = now();
-        }
+        $changed = DB::transaction(function () use ($vendorOrder, $tracking, &$hasNewStatus) {
+            $this->lockVendorOrder($vendorOrder);
 
-        $vendorOrder->fill($changes);
+            $changed = $this->savePackages($vendorOrder, $tracking['packages'] ?? []);
 
-        if (! $vendorOrder->isDirty()) {
-            return false;
-        }
+            if (filled($tracking['vendor_status'] ?? null)) {
+                $vendorOrder->vendor_status = trim((string) $tracking['vendor_status']);
+            }
 
-        $hasNewStatus = $vendorOrder->isDirty('vendor_status');
-        $vendorOrder->save();
+            $hasNewStatus = $vendorOrder->isDirty('vendor_status');
+
+            return $this->saveTrackingSummary($vendorOrder) || $changed;
+        });
 
         if ($hasNewStatus && $vendorOrder->isCancelledByVendor()) {
             $this->alerts->vendorOrderCancelled($vendorOrder);
         }
 
-        if (filled($vendorOrder->tracking_number)) {
-            $won = VendorOrder::where('id', $vendorOrder->id)->whereNull('tracking_notified_at')->update(['tracking_notified_at' => now()]);
+        $this->notifyNewShipments($vendorOrder);
 
-            if ($won) {
-                Mail::to($vendorOrder->order->email)->queue(new OrderTrackingMail($vendorOrder->order, $vendorOrder->refresh()));
+        return $changed;
+    }
+
+    /**
+     * Saves a package an admin typed in, or corrected. The sync only fills in
+     * its blanks from then on.
+     *
+     * @param  array{tracking_number: string, carrier?: ?string, tracking_url?: ?string, order_item_ids?: ?list<int>}  $details
+     */
+    public function saveManualShipment(VendorOrder $vendorOrder, array $details, ?VendorShipment $shipment = null): void
+    {
+        DB::transaction(function () use ($vendorOrder, $details, $shipment) {
+            $this->lockVendorOrder($vendorOrder);
+
+            $shipment ??= $vendorOrder->shipments()->make(['shipped_at' => now()]);
+            $shipment->fill([...$details, 'edited_by_admin' => true])->save();
+
+            $this->saveTrackingSummary($vendorOrder);
+        });
+
+        $this->notifyNewShipments($vendorOrder);
+    }
+
+    public function removeShipment(VendorShipment $shipment): void
+    {
+        DB::transaction(function () use ($shipment) {
+            $vendorOrder = $shipment->vendorOrder;
+            $this->lockVendorOrder($vendorOrder);
+            $shipment->delete();
+            $this->saveTrackingSummary($vendorOrder);
+        });
+    }
+
+    /**
+     * The hourly sync, a vendor webhook and an admin can all save tracking at
+     * the same moment.
+     */
+    private function lockVendorOrder(VendorOrder $vendorOrder): void
+    {
+        VendorOrder::whereKey($vendorOrder->id)->lockForUpdate()->first();
+    }
+
+    /**
+     * @param  list<array{external_order_id: ?string, tracking_number: string, carrier: ?string, tracking_url: ?string, product_ids?: list<string>}>  $packages
+     */
+    private function savePackages(VendorOrder $vendorOrder, array $packages): bool
+    {
+        $packages = collect($packages)->unique('tracking_number');
+        $shipments = $vendorOrder->shipments()->get();
+        $changed = false;
+
+        $find = fn (string $number) => $shipments->firstWhere('vendor_tracking_number', $number)
+            ?? $shipments->firstWhere('tracking_number', $number);
+
+        foreach ($packages as $package) {
+            $number = $package['tracking_number'];
+            $shipment = $find($number);
+
+            // The vendor swapped the number of a package it reported before.
+            $shipment ??= $shipments->first(fn (VendorShipment $known) => ! $known->edited_by_admin
+                && $known->vendor_external_order_id === $package['external_order_id']
+                && ! $packages->contains('tracking_number', $known->vendor_tracking_number ?? $known->tracking_number));
+
+            if ($shipment === null) {
+                $shipment = $vendorOrder->shipments()->make(['shipped_at' => now()]);
+                $shipments->push($shipment);
+            }
+
+            $reported = [
+                'tracking_number' => $number,
+                'carrier' => $package['carrier'],
+                'tracking_url' => $package['tracking_url'],
+                'order_item_ids' => $this->orderItemIdsFor($vendorOrder, $package['product_ids'] ?? []),
+            ];
+
+            foreach ($reported as $field => $value) {
+                if (filled($value) && (! $shipment->edited_by_admin || blank($shipment->{$field}))) {
+                    $shipment->{$field} = $value;
+                }
+            }
+
+            $shipment->vendor_tracking_number = $number;
+            $shipment->vendor_external_order_id = $package['external_order_id'];
+
+            if ($shipment->isDirty()) {
+                $shipment->save();
+                $changed = true;
             }
         }
 
-        return true;
+        return $changed;
+    }
+
+    /**
+     * The order items bought from these AliExpress listings.
+     *
+     * @param  list<string>  $productIds
+     * @return list<int>|null
+     */
+    private function orderItemIdsFor(VendorOrder $vendorOrder, array $productIds): ?array
+    {
+        if ($productIds === [] || $vendorOrder->vendor !== 'aliexpress') {
+            return null;
+        }
+
+        $ids = $vendorOrder->items()->with('orderItem.variant')->get()
+            ->filter(fn ($item) => collect(AliExpressService::orderOptionsFor($item->orderItem?->variant))
+                ->pluck('product_id')
+                ->intersect($productIds)
+                ->isNotEmpty())
+            ->pluck('order_item_id')
+            ->all();
+
+        return $ids === [] ? null : $ids;
+    }
+
+    private function saveTrackingSummary(VendorOrder $vendorOrder): bool
+    {
+        $shipments = $vendorOrder->shipments()->orderBy('id')->get();
+        $vendorOrder->setRelation('shipments', $shipments);
+
+        $vendorOrder->tracking_number = $shipments->isEmpty() ? null : mb_substr($shipments->implode('tracking_number', ','), 0, 255);
+        $vendorOrder->shipped_at = $shipments->min('shipped_at');
+
+        $changed = $vendorOrder->isDirty();
+        $vendorOrder->save();
+
+        return $changed;
+    }
+
+    /**
+     * One email per package, and never a second one for the same package.
+     */
+    private function notifyNewShipments(VendorOrder $vendorOrder): void
+    {
+        foreach ($vendorOrder->shipments()->whereNull('notified_at')->orderBy('id')->get() as $shipment) {
+            $won = VendorShipment::whereKey($shipment->id)->whereNull('notified_at')->update(['notified_at' => now()]);
+
+            if ($won) {
+                Mail::to($vendorOrder->order->email)->queue(new OrderTrackingMail($vendorOrder->order, $shipment->refresh()));
+            }
+        }
     }
 
     public function submitVendorOrder(VendorOrder $vendorOrder): void

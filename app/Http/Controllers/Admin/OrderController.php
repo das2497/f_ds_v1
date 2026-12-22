@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Order;
 use App\Models\VendorOrder;
+use App\Models\VendorShipment;
 use App\Rules\FullName;
 use App\Rules\UsPhoneNumber;
 use App\Services\Fulfillment\FulfillmentEngine;
@@ -35,7 +36,7 @@ class OrderController extends Controller
 
     public function show(Order $order): View
     {
-        $order->load(['items.variant', 'vendorOrders.items.orderItem', 'vendorOrders.attempts', 'payment', 'refunds', 'user', 'notes.user']);
+        $order->load(['items.variant', 'vendorOrders.items.orderItem', 'vendorOrders.shipments', 'vendorOrders.attempts', 'payment', 'refunds', 'user', 'notes.user']);
 
         return view('admin.orders.show', compact('order'));
     }
@@ -100,18 +101,53 @@ class OrderController extends Controller
 
     /**
      * Manual tracking entry, for when the vendor sync can't fetch it (or
-     * got it wrong). Same save path as the sync, so the customer's
-     * "shipped" email still goes out exactly once.
+     * got it wrong). One package at a time: each emails the customer once.
      */
-    public function updateTracking(Request $request, VendorOrder $vendorOrder, FulfillmentEngine $engine): RedirectResponse
+    public function storeShipment(Request $request, VendorOrder $vendorOrder, FulfillmentEngine $engine): RedirectResponse
     {
-        $validated = $request->validate([
-            'tracking_number' => ['required', 'string', 'max:100'],
+        return $this->saveShipment($request, $vendorOrder, $engine);
+    }
+
+    public function updateShipment(Request $request, VendorShipment $shipment, FulfillmentEngine $engine): RedirectResponse
+    {
+        return $this->saveShipment($request, $shipment->vendorOrder, $engine, $shipment);
+    }
+
+    public function destroyShipment(VendorShipment $shipment, FulfillmentEngine $engine): RedirectResponse
+    {
+        if (filled($shipment->vendor_tracking_number)) {
+            return back()->with('error', 'The vendor reported this package, so it would come back. Edit its number instead.');
+        }
+
+        $engine->removeShipment($shipment);
+
+        AuditLog::record('Tracking Removed', "Order #{$shipment->vendorOrder->order->order_number} · {$shipment->tracking_number}");
+
+        return back()->with('status', 'Package removed.');
+    }
+
+    private function saveShipment(Request $request, VendorOrder $vendorOrder, FulfillmentEngine $engine, ?VendorShipment $shipment = null): RedirectResponse
+    {
+        $validated = $request->validateWithBag('tracking', [
+            'tracking_number' => [
+                'required', 'string', 'max:100', 'not_regex:/[,;]/',
+                Rule::unique('vendor_shipments')->where('vendor_order_id', $vendorOrder->id)->ignore($shipment),
+            ],
             'carrier' => ['nullable', 'string', 'max:100'],
             'tracking_url' => ['nullable', 'url:https', 'max:1000'],
+            'order_item_ids' => ['nullable', 'array'],
+            'order_item_ids.*' => ['integer', Rule::exists('vendor_order_items', 'order_item_id')->where('vendor_order_id', $vendorOrder->id)],
+        ], [
+            'tracking_number.not_regex' => 'Enter one tracking number per package.',
+            'tracking_number.unique' => 'This order already has a package with that tracking number.',
         ]);
 
-        $engine->recordTracking($vendorOrder, $validated);
+        $engine->saveManualShipment($vendorOrder, [
+            'tracking_number' => $validated['tracking_number'],
+            'carrier' => $validated['carrier'] ?? null,
+            'tracking_url' => $validated['tracking_url'] ?? null,
+            'order_item_ids' => array_map(intval(...), $validated['order_item_ids'] ?? []) ?: null,
+        ], $shipment);
 
         AuditLog::record('Tracking Updated', "Order #{$vendorOrder->order->order_number} · {$vendorOrder->internal_reference}");
 

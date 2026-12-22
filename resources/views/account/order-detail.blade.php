@@ -88,13 +88,16 @@
         <div class="col-md-6">
           <div class="card-surface p-4 h-100">
             <h6 class="mb-2">Tracking</h6>
-            @php($shipments = $order->vendorOrders->filter(fn ($vendorOrder) => filled($vendorOrder->tracking_number)))
+            @php($shipments = $order->vendorOrders->flatMap->shipments)
             @forelse ($shipments as $shipment)
               <div class="{{ $loop->last ? '' : 'mb-3' }}">
                 <div class="small">
                   @if ($shipments->count() > 1)<span class="text-muted-slate">Package {{ $loop->iteration }}:</span>@endif
                   {{ $shipment->carrier ? $shipment->carrier.' · ' : '' }}<strong>{{ $shipment->tracking_number }}</strong>
                 </div>
+                @foreach ($shipment->orderItems() as $item)
+                  <div class="small text-muted-slate">{{ $item->product_title }} &times; {{ $item->quantity }}</div>
+                @endforeach
                 @if ($shipment->shipped_at)
                   <div class="small text-muted-slate mb-2">Shipped {{ $shipment->shipped_at->format('F j, Y') }}</div>
                 @endif
@@ -104,7 +107,7 @@
               <p class="small text-muted-slate mb-2">Tracking will appear here once your order ships.</p>
               <button type="button" class="btn btn-sm btn-outline-secondary" disabled>Track Package</button>
             @endforelse
-            @if ($shipments->isNotEmpty() && $shipments->count() < $order->vendorOrders->count())
+            @if ($shipments->isNotEmpty() && $shipments->count() < $order->expectedPackageCount())
               <p class="small text-muted-slate mt-2 mb-0">Other items in this order will get their own tracking once they ship.</p>
             @endif
           </div>

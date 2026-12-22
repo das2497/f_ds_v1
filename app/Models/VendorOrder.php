@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'order_id', 'vendor', 'internal_reference', 'vendor_external_order_id', 'status', 'submitted_at',
-    'vendor_status', 'tracking_number', 'carrier', 'tracking_url', 'shipped_at', 'tracking_synced_at', 'tracking_notified_at',
+    'vendor_status', 'tracking_number', 'shipped_at', 'tracking_synced_at',
 ])]
 class VendorOrder extends Model
 {
@@ -33,7 +33,6 @@ class VendorOrder extends Model
             'submitted_at' => 'datetime',
             'shipped_at' => 'datetime',
             'tracking_synced_at' => 'datetime',
-            'tracking_notified_at' => 'datetime',
         ];
     }
 
@@ -51,6 +50,40 @@ class VendorOrder extends Model
     public function items(): HasMany
     {
         return $this->hasMany(VendorOrderItem::class);
+    }
+
+    /**
+     * The packages this order ships in. `tracking_number` lists all their
+     * numbers.
+     *
+     * @return HasMany<VendorShipment, $this>
+     */
+    public function shipments(): HasMany
+    {
+        return $this->hasMany(VendorShipment::class);
+    }
+
+    /**
+     * The vendor's own order IDs: AliExpress makes one per seller.
+     *
+     * @return list<string>
+     */
+    public function externalOrderIds(): array
+    {
+        return array_values(array_filter(array_map(trim(...), explode(',', (string) $this->vendor_external_order_id))));
+    }
+
+    /**
+     * At least one per vendor order ID; a seller can still send more.
+     */
+    public function expectedPackageCount(): int
+    {
+        return max(1, count($this->externalOrderIds()), $this->shipments->count());
+    }
+
+    public function missingPackageCount(): int
+    {
+        return $this->expectedPackageCount() - $this->shipments->count();
     }
 
     /**
@@ -109,22 +142,5 @@ class VendorOrder extends Model
 
         return in_array($status, self::CANCELLED_STATUSES, true)
             || ($this->vendor === 'aliexpress' && $status === 'FINISH' && blank($this->tracking_number));
-    }
-
-    /**
-     * Where the customer's "Track Package" button goes: the carrier link
-     * the vendor gave us, or a universal 17TRACK lookup by number.
-     */
-    public function trackingLink(): ?string
-    {
-        if (blank($this->tracking_number)) {
-            return null;
-        }
-
-        if (filled($this->tracking_url) && str_starts_with($this->tracking_url, 'https://')) {
-            return $this->tracking_url;
-        }
-
-        return 'https://t.17track.net/en#nums='.rawurlencode($this->tracking_number);
     }
 }

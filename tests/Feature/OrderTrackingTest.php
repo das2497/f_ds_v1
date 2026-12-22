@@ -76,7 +76,7 @@ class OrderTrackingTest extends TestCase
         $vendorOrder->refresh();
         $this->assertSame('SHIPPED', $vendorOrder->vendor_status);
         $this->assertSame('YT2412345678901234', $vendorOrder->tracking_number);
-        $this->assertSame('CJPacket Ordinary', $vendorOrder->carrier);
+        $this->assertSame('CJPacket Ordinary', $vendorOrder->shipments->sole()->carrier);
         $this->assertNotNull($vendorOrder->shipped_at);
 
         // Orders submitted before CJ's ID was stored are looked up by our own order number.
@@ -123,7 +123,7 @@ class OrderTrackingTest extends TestCase
         $vendorOrder = $this->submittedVendorOrder();
 
         $this->actingAs($admin)
-            ->put(route('admin.vendor-orders.tracking', $vendorOrder), [
+            ->post(route('admin.vendor-orders.shipments.store', $vendorOrder), [
                 'tracking_number' => '9400111899223456789012',
                 'carrier' => 'USPS',
             ])
@@ -137,7 +137,8 @@ class OrderTrackingTest extends TestCase
     public function test_the_customer_sees_a_working_track_package_link(): void
     {
         $customer = User::factory()->create();
-        $vendorOrder = $this->submittedVendorOrder($customer, [
+        $vendorOrder = $this->submittedVendorOrder($customer);
+        $vendorOrder->shipments()->create([
             'tracking_number' => 'YT2412345678901234',
             'carrier' => 'CJPacket Ordinary',
             'shipped_at' => now(),
@@ -148,6 +149,121 @@ class OrderTrackingTest extends TestCase
             ->assertOk()
             ->assertSee('YT2412345678901234')
             ->assertSee('https://t.17track.net/en#nums=YT2412345678901234', false);
+    }
+
+    /**
+     * @return array{external_order_id: string, tracking_number: string, carrier: string, tracking_url: null}
+     */
+    private function package(string $externalOrderId, string $trackingNumber): array
+    {
+        return ['external_order_id' => $externalOrderId, 'tracking_number' => $trackingNumber, 'carrier' => 'Cainiao', 'tracking_url' => null];
+    }
+
+    private function splitAliExpressOrder(?User $customer = null): VendorOrder
+    {
+        return $this->submittedVendorOrder($customer, ['vendor' => 'aliexpress', 'vendor_external_order_id' => '111,222']);
+    }
+
+    private function admin(): User
+    {
+        $this->seed(RoleSeeder::class);
+
+        return User::factory()->create()->assignRole('admin');
+    }
+
+    public function test_each_package_of_a_split_order_emails_the_customer_when_it_ships(): void
+    {
+        Mail::fake();
+        $vendorOrder = $this->splitAliExpressOrder();
+        $engine = app(FulfillmentEngine::class);
+
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'LP1')]]);
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'LP1'), $this->package('222', 'LP2')]]);
+        $this->assertFalse($engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'LP1'), $this->package('222', 'LP2')]]));
+
+        $this->assertSame('LP1,LP2', $vendorOrder->refresh()->tracking_number);
+        Mail::assertQueued(OrderTrackingMail::class, 2);
+        Mail::assertQueued(fn (OrderTrackingMail $mail) => $mail->shipment->tracking_number === 'LP2'
+            && str_contains($mail->render(), 'nums=LP2') && str_contains($mail->render(), 'more than one package'));
+    }
+
+    public function test_the_sync_keeps_packages_an_admin_added_or_corrected(): void
+    {
+        Mail::fake();
+        $vendorOrder = $this->splitAliExpressOrder();
+        $engine = app(FulfillmentEngine::class);
+
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'WRONG')]]);
+        $engine->saveManualShipment($vendorOrder, ['tracking_number' => 'RIGHT'], $vendorOrder->shipments()->sole());
+        $engine->saveManualShipment($vendorOrder, ['tracking_number' => 'LP2']);
+
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'WRONG')]]);
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'WRONG'), $this->package('222', 'LP2')]]);
+
+        $this->assertSame(['RIGHT', 'LP2'], $vendorOrder->shipments()->orderBy('id')->pluck('tracking_number')->all());
+        Mail::assertQueued(OrderTrackingMail::class, 2);
+    }
+
+    public function test_a_number_the_vendor_changes_replaces_the_old_one(): void
+    {
+        Mail::fake();
+        $vendorOrder = $this->splitAliExpressOrder();
+        $engine = app(FulfillmentEngine::class);
+
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'OLD'), $this->package('222', 'LP2')]]);
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'NEW'), $this->package('222', 'LP2')]]);
+
+        $this->assertSame(['NEW', 'LP2'], $vendorOrder->shipments()->orderBy('id')->pluck('tracking_number')->all());
+    }
+
+    public function test_two_numbers_in_one_field_are_refused(): void
+    {
+        Mail::fake();
+        $vendorOrder = $this->splitAliExpressOrder();
+
+        $this->actingAs($this->admin())
+            ->post(route('admin.vendor-orders.shipments.store', $vendorOrder), ['tracking_number' => 'LP1,LP2'])
+            ->assertSessionHasErrorsIn('tracking', 'tracking_number');
+
+        $this->assertSame(0, $vendorOrder->shipments()->count());
+        Mail::assertNothingQueued();
+    }
+
+    public function test_only_a_package_the_vendor_did_not_report_can_be_removed(): void
+    {
+        Mail::fake();
+        $vendorOrder = $this->splitAliExpressOrder();
+        $engine = app(FulfillmentEngine::class);
+        $engine->recordTracking($vendorOrder, ['packages' => [$this->package('111', 'LP1')]]);
+        $engine->saveManualShipment($vendorOrder, ['tracking_number' => 'TYPO']);
+        $admin = $this->admin();
+
+        foreach ($vendorOrder->shipments()->get() as $shipment) {
+            $this->actingAs($admin)->delete(route('admin.vendor-shipments.destroy', $shipment))->assertRedirect();
+        }
+
+        $this->assertSame('LP1', $vendorOrder->refresh()->tracking_number);
+        $this->assertSame(['LP1'], $vendorOrder->shipments()->pluck('tracking_number')->all());
+    }
+
+    public function test_the_customer_sees_each_package_with_its_items(): void
+    {
+        $customer = User::factory()->create();
+        $vendorOrder = $this->splitAliExpressOrder($customer);
+
+        foreach (['Hand Warmer' => 'LP1', 'Cat Fountain' => 'LP2'] as $title => $number) {
+            $item = $vendorOrder->order->items()->create([
+                'product_title' => $title, 'sku' => $number, 'source_vendor' => 'aliexpress',
+                'quantity' => 1, 'unit_price' => 10, 'unit_cost' => 5, 'line_total' => 10,
+            ]);
+            $vendorOrder->items()->create(['order_item_id' => $item->id, 'quantity' => 1]);
+            $vendorOrder->shipments()->create(['tracking_number' => $number, 'order_item_ids' => [$item->id], 'shipped_at' => now()]);
+        }
+
+        $this->actingAs($customer)
+            ->get(route('account.orders.show', $vendorOrder->order))
+            ->assertOk()
+            ->assertSeeInOrder(['Package 1:', 'LP1', 'Hand Warmer', 'nums=LP1', 'Package 2:', 'LP2', 'Cat Fountain', 'nums=LP2'], false);
     }
 
     public function test_the_button_stays_disabled_until_tracking_exists(): void

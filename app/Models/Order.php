@@ -73,6 +73,11 @@ class Order extends Model
         return $this->hasMany(VendorOrder::class);
     }
 
+    public function expectedPackageCount(): int
+    {
+        return (int) $this->vendorOrders->sum(fn (VendorOrder $vendorOrder) => $vendorOrder->expectedPackageCount());
+    }
+
     /**
      * @return HasMany<Refund, $this>
      */

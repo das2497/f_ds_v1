@@ -148,6 +148,9 @@
                     </tbody>
                 </table>
 
+                @if ($errors->getBag('tracking')->isNotEmpty())
+                    <div class="alert alert-danger small">Tracking was not saved: {{ $errors->getBag('tracking')->first() }}</div>
+                @endif
                 @if ($order->vendorOrders->isNotEmpty())
                     <div class="row g-3">
                         @foreach ($order->vendorOrders as $vendorOrder)
@@ -195,25 +198,34 @@
                                                 <span class="text-muted-slate">&middot; checked {{ $vendorOrder->tracking_synced_at->diffForHumans() }}</span>
                                             @endif
                                         </div>
-                                        <div class="small">
-                                            <span class="text-muted-slate">Tracking:</span>
-                                            @if ($vendorOrder->tracking_number)
-                                                <a href="{{ $vendorOrder->trackingLink() }}" target="_blank" rel="noopener">{{ $vendorOrder->tracking_number }}</a>
-                                                @if ($vendorOrder->carrier) ({{ $vendorOrder->carrier }}) @endif
-                                            @else
+                                        @forelse ($vendorOrder->shipments as $shipment)
+                                            <div class="small mt-2 pt-2 border-top">
+                                                <span class="text-muted-slate">{{ $vendorOrder->expectedPackageCount() > 1 ? 'Package '.$loop->iteration : 'Tracking' }}:</span>
+                                                <a href="{{ $shipment->trackingLink() }}" target="_blank" rel="noopener">{{ $shipment->tracking_number }}</a>
+                                                @if ($shipment->carrier) ({{ $shipment->carrier }}) @endif
+                                                @if ($shipment->vendor_external_order_id && count($vendorOrder->externalOrderIds()) > 1)
+                                                    <div class="text-muted-slate">Vendor order {{ $shipment->vendor_external_order_id }}</div>
+                                                @endif
+                                                @foreach ($shipment->orderItems() as $item)
+                                                    <div class="text-muted-slate">{{ $item->product_title }} &times; {{ $item->quantity }}</div>
+                                                @endforeach
+                                                <details class="mt-1">
+                                                    <summary class="text-accent" style="cursor:pointer">Edit tracking</summary>
+                                                    @include('admin.orders._shipment-form', ['shipment' => $shipment])
+                                                </details>
+                                            </div>
+                                        @empty
+                                            <div class="small">
+                                                <span class="text-muted-slate">Tracking:</span>
                                                 — <span class="text-muted-slate">(fetched from the vendor automatically once it ships)</span>
-                                            @endif
-                                        </div>
+                                            </div>
+                                        @endforelse
+                                        @if ($vendorOrder->shipments->isNotEmpty() && $vendorOrder->missingPackageCount() > 0)
+                                            <div class="small mt-2" style="color:#C2410C"><i class="bi bi-exclamation-circle"></i> {{ $vendorOrder->missingPackageCount() }} more {{ Str::plural('package', $vendorOrder->missingPackageCount()) }} expected — no tracking yet.</div>
+                                        @endif
                                         <details class="mt-2">
-                                            <summary class="small text-accent" style="cursor:pointer">{{ $vendorOrder->tracking_number ? 'Edit tracking' : 'Add tracking manually' }}</summary>
-                                            <form action="{{ route('admin.vendor-orders.tracking', $vendorOrder) }}" method="POST" class="mt-2 d-grid gap-2">
-                                                @csrf
-                                                @method('PUT')
-                                                <input type="text" name="tracking_number" class="form-control form-control-sm" placeholder="Tracking number" value="{{ $vendorOrder->tracking_number }}" required maxlength="100">
-                                                <input type="text" name="carrier" class="form-control form-control-sm" placeholder="Carrier (optional), e.g. USPS" value="{{ $vendorOrder->carrier }}" maxlength="100">
-                                                <input type="url" name="tracking_url" class="form-control form-control-sm" placeholder="Tracking link (optional) — 17TRACK is used if empty" value="{{ $vendorOrder->tracking_url }}" maxlength="1000">
-                                                <button type="submit" class="btn btn-sm btn-accent">Save tracking</button>
-                                            </form>
+                                            <summary class="small text-accent" style="cursor:pointer">{{ $vendorOrder->shipments->isEmpty() ? 'Add tracking manually' : 'Add another package' }}</summary>
+                                            @include('admin.orders._shipment-form', ['shipment' => null])
                                         </details>
                                     @endif
                                 </div>

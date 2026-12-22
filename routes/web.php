@@ -250,7 +250,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::post('/orders/{order}/notes', [AdminOrderController::class, 'storeNote'])->name('orders.notes.store');
     Route::put('/orders/{order}/shipping', [AdminOrderController::class, 'updateShipping'])->name('orders.shipping.update');
     Route::post('/vendor-orders/{vendorOrder}/retry', [AdminOrderController::class, 'retryVendorOrder'])->name('vendor-orders.retry');
-    Route::put('/vendor-orders/{vendorOrder}/tracking', [AdminOrderController::class, 'updateTracking'])->name('vendor-orders.tracking');
+    Route::post('/vendor-orders/{vendorOrder}/shipments', [AdminOrderController::class, 'storeShipment'])->name('vendor-orders.shipments.store');
+    Route::put('/vendor-shipments/{shipment}', [AdminOrderController::class, 'updateShipment'])->name('vendor-shipments.update');
+    Route::delete('/vendor-shipments/{shipment}', [AdminOrderController::class, 'destroyShipment'])->name('vendor-shipments.destroy');
     Route::get('/order-retry', [AdminOrderController::class, 'retryQueue'])->name('order-retry');
 
     Route::get('/tax-rates', [AdminTaxRateController::class, 'index'])->name('tax-rates');

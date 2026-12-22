@@ -551,6 +551,7 @@ class AliExpressServiceTest extends TestCase
         $this->connect();
         $this->fakeApi(['aliexpress.trade.ds.order.get' => ['aliexpress_trade_ds_order_get_response' => ['result' => [
             'order_status' => 'WAIT_BUYER_ACCEPT_GOODS',
+            'child_order_list' => ['aeop_child_order_info' => [['product_id' => 1005001, 'product_count' => 1]]],
             'logistics_info_list' => ['aeop_order_logistics_info' => [['logistics_no' => 'LP00123', 'logistics_service' => 'Cainiao']]],
         ]]]]);
 
@@ -558,9 +559,25 @@ class AliExpressServiceTest extends TestCase
 
         $this->assertSame([
             'vendor_status' => 'WAIT_BUYER_ACCEPT_GOODS',
-            'tracking_number' => 'LP00123',
-            'carrier' => 'Cainiao',
-            'tracking_url' => null,
+            'packages' => [[
+                'external_order_id' => '8198352049851315',
+                'tracking_number' => 'LP00123',
+                'carrier' => 'Cainiao',
+                'tracking_url' => null,
+                'product_ids' => ['1005001'],
+            ]],
         ], $tracking);
+    }
+
+    public function test_a_split_order_is_not_finished_while_one_part_cannot_be_read(): void
+    {
+        $this->connect();
+        Http::fake(fn ($request) => str_contains((string) $request['single_order_query'], '111')
+            ? Http::response(['aliexpress_trade_ds_order_get_response' => ['result' => ['order_status' => 'FINISH']]])
+            : Http::response(['error_response' => ['code' => 'ServiceUnavailable', 'msg' => 'try later']]));
+
+        $tracking = app(AliExpressService::class)->getTracking('SHB-1-aliexpress', '111,222');
+
+        $this->assertNull($tracking['vendor_status']);
     }
 }

@@ -108,7 +108,8 @@ class AdminOrderFollowUpAlertsTest extends TestCase
 
     public function test_a_delivered_aliexpress_order_is_not_mistaken_for_a_closed_one(): void
     {
-        $delivered = $this->vendorOrder('SHB-1', ['vendor' => 'aliexpress', 'tracking_number' => 'YT1', 'tracking_notified_at' => now()]);
+        $delivered = $this->vendorOrder('SHB-1', ['vendor' => 'aliexpress', 'tracking_number' => 'YT1']);
+        $delivered->shipments()->create(['tracking_number' => 'YT1', 'notified_at' => now()]);
         $closed = $this->vendorOrder('SHB-2', ['vendor' => 'aliexpress']);
 
         app(FulfillmentEngine::class)->recordTracking($delivered, ['vendor_status' => 'FINISH']);
