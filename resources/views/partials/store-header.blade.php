@@ -1,11 +1,10 @@
 @php
     $activeCategory = request('cat');
-    $freeShippingThreshold = config('store.free_shipping_threshold');
 @endphp
 
 <div class="site-topbar py-2">
   <div class="container d-flex justify-content-between align-items-center">
-    <div>Free US shipping on orders over ${{ $freeShippingThreshold }}</div>
+    <div>Fast &amp; reliable delivery across the USA</div>
     <div class="d-none d-md-block">United States &middot; USD</div>
   </div>
 </div>

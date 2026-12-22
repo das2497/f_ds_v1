@@ -54,7 +54,6 @@
         ?: StructuredData::excerpt($product->description, 150)
         ?: $product->title.' — $'.number_format($product->price, 2).' at '.config('store.name').'. Secure Stripe checkout and fast, reliable delivery across the USA.';
 
-    $freeShippingThreshold = config('store.free_shipping_threshold');
     $returnWindow = config('store.return_window_days');
     // Printful items are made to order, which the Shipping & Refund Policy
     // excludes from returns (unless damaged/defective) and promises to
@@ -244,7 +243,7 @@
         <details>
           <summary><i class="bi bi-truck" aria-hidden="true"></i><h2>Delivery Information</h2></summary>
           <div class="pdp-accordion__body">
-            <p>Free shipping on orders over ${{ number_format($freeShippingThreshold, 0) }}. Below that, the exact cost is shown at checkout before you pay.</p>
+            <p>Shipping is calculated at checkout from your address and the items in your cart, and the exact cost is shown before you pay.</p>
             <ul>
               <li>Standard: typically 5–7 business days after dispatch</li>
               <li>Express: typically 2–3 business days after dispatch</li>

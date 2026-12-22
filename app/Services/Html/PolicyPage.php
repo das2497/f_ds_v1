@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 class PolicyPage
 {
     /** When the original texts were last changed. */
-    private const ORIGINAL_UPDATED = '2026-10-27';
+    private const ORIGINAL_UPDATED = '2026-12-22';
 
     /** @var array<string, array{heading: string, description: string}> */
     private const ORIGINALS = [

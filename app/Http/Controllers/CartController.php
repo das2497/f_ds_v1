@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Analytics\EventTracker;
 use App\Services\Cart\CartResolver;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,8 +28,42 @@ class CartController extends Controller
         $cart->load('items.variant.product');
 
         $subtotal = round($cart->items->sum(fn ($item) => $item->lineTotal()), 2);
+        $savings = round($cart->items->sum(fn ($item) => $item->lineSavings()), 2);
+        $recommendedProducts = $this->recommendedProducts($cart);
 
-        return view('store.cart', compact('cart', 'subtotal'));
+        return view('store.cart', compact('cart', 'subtotal', 'savings', 'recommendedProducts'));
+    }
+
+    /**
+     * A few in-stock products that aren't already in the cart — from the
+     * cart's own categories first, topped up with the newest products, so an
+     * empty cart still gets suggestions.
+     *
+     * @return Collection<int, Product>
+     */
+    private function recommendedProducts(Cart $cart, int $limit = 4): Collection
+    {
+        $productIdsInCart = $cart->items->map(fn ($item) => $item->variant->product_id)->unique();
+        $categoryIds = $cart->items->map(fn ($item) => $item->variant->product->category_id)->filter()->unique();
+
+        $candidates = fn () => Product::with('variants')
+            ->where('is_active', true)
+            ->where('is_customizable', false)
+            ->whereNotIn('id', $productIdsInCart)
+            ->whereHas('variants', fn ($q) => $q->where('is_active', true)->where('stock_status', '!=', 'out_of_stock'))
+            ->latest();
+
+        $fromSameCategories = $categoryIds->isEmpty()
+            ? new Collection
+            : $candidates()->whereIn('category_id', $categoryIds)->limit($limit)->get();
+
+        if ($fromSameCategories->count() >= $limit) {
+            return $fromSameCategories;
+        }
+
+        return $fromSameCategories->concat(
+            $candidates()->whereNotIn('id', $fromSameCategories->modelKeys())->limit($limit - $fromSameCategories->count())->get()
+        );
     }
 
     public function store(Request $request): RedirectResponse
@@ -172,7 +208,7 @@ class CartController extends Controller
     }
 
     /**
-     * @return array{subtotal: string, cart_count: int, has_unavailable_items: bool}
+     * @return array{subtotal: string, savings: string, cart_count: int, has_unavailable_items: bool}
      */
     private function cartSummary(Cart $cart): array
     {
@@ -180,6 +216,7 @@ class CartController extends Controller
 
         return [
             'subtotal' => number_format(round($items->sum(fn ($item) => $item->lineTotal()), 2), 2),
+            'savings' => number_format(round($items->sum(fn ($item) => $item->lineSavings()), 2), 2),
             'cart_count' => (int) $items->sum('quantity'),
             'has_unavailable_items' => $items->contains(
                 fn ($item) => $item->variant->stock_status === 'out_of_stock' || ! $item->variant->is_active

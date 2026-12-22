@@ -55,7 +55,7 @@
         filled($searchTerm) => 'Products matching "'.$searchTerm.'" at '.$storeName.'. '.$products->total().' results with secure checkout and fast USA delivery.',
         (bool) $subcategory => 'Shop '.$subcategory->name.' at '.$storeName.'. '.$products->total().' products with secure Stripe checkout and fast, reliable delivery across the USA.',
         (bool) $category => 'Shop '.$category->name.' at '.$storeName.'. Browse '.$products->total().' products with secure Stripe checkout and fast, reliable delivery across the USA.',
-        default => 'Browse every product at '.$storeName.' — home, electronics and everyday essentials, with free shipping over $'.config('store.free_shipping_threshold').'.',
+        default => 'Browse every product at '.$storeName.' — home, electronics and everyday essentials, with secure checkout and fast US delivery.',
     };
 
     $crumbs = [['name' => 'Home', 'url' => route('home')]];

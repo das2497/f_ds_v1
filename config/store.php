@@ -16,7 +16,7 @@ return [
 
     'tagline' => env('STORE_TAGLINE', 'Quality Products for a Smarter You'),
 
-    'description' => env('STORE_DESCRIPTION', 'Shop quality home, electronics and everyday essentials at Shobley. Secure Stripe checkout, free shipping over $50 and fast, reliable delivery across the USA.'),
+    'description' => env('STORE_DESCRIPTION', 'Shop quality home, electronics and everyday essentials at Shobley. Secure Stripe checkout and fast, reliable delivery across the USA.'),
 
     'locale' => env('STORE_LOCALE', 'en_US'),
 

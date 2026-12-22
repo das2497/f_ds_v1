@@ -41,4 +41,22 @@ class CartItem extends Model
     {
         return round($this->unitPrice() * $this->quantity, 2);
     }
+
+    /**
+     * The product's "compare at" price, but only when it is above what the
+     * shopper actually pays for this line — otherwise there is no saving to show.
+     */
+    public function compareAtUnitPrice(): ?float
+    {
+        $compareAt = (float) ($this->variant->product->compare_at_price ?? 0);
+
+        return $compareAt > $this->unitPrice() ? $compareAt : null;
+    }
+
+    public function lineSavings(): float
+    {
+        $compareAt = $this->compareAtUnitPrice();
+
+        return $compareAt === null ? 0.0 : round(($compareAt - $this->unitPrice()) * $this->quantity, 2);
+    }
 }

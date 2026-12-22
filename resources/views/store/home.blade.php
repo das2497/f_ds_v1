@@ -2,9 +2,8 @@
     use App\Services\Seo\StructuredData;
 
     $storeName = config('store.name');
-    $freeShippingThreshold = config('store.free_shipping_threshold');
 
-    $metaDescription = 'Shop '.$storeName.' for quality home, electronics and everyday essentials. Secure Stripe checkout, free shipping over $'.$freeShippingThreshold.' and fast, reliable delivery across the USA.';
+    $metaDescription = 'Shop '.$storeName.' for quality home, electronics and everyday essentials. Secure Stripe checkout and fast, reliable delivery across the USA.';
 
     $homeSchema = [];
     if ($featuredProducts->isNotEmpty()) {
@@ -49,8 +48,8 @@
     </div>
 
     <ul class="home-hero-trust list-unstyled mb-0">
-      <li><i class="bi bi-truck" aria-hidden="true"></i> Free shipping over ${{ $freeShippingThreshold }}</li>
-      <li><i class="bi bi-house" aria-hidden="true"></i> US delivery</li>
+      <li><i class="bi bi-truck" aria-hidden="true"></i> Fast US delivery</li>
+      <li><i class="bi bi-geo-alt" aria-hidden="true"></i> Tracking on every order</li>
       <li><i class="bi bi-shield-check" aria-hidden="true"></i> Secure checkout</li>
       <li><i class="bi bi-headset" aria-hidden="true"></i> Customer support</li>
     </ul>
