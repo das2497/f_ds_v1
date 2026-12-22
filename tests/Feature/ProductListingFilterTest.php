@@ -50,6 +50,18 @@ class ProductListingFilterTest extends TestCase
         $response->assertDontSee($fullPrice->title);
     }
 
+    public function test_deals_link_only_shows_discounted_products(): void
+    {
+        $onSale = $this->product(['title' => 'Discounted Widget', 'slug' => 'discounted-widget', 'price' => 10, 'compare_at_price' => 20]);
+        $fullPrice = $this->product(['title' => 'Full Price Widget', 'slug' => 'full-price-widget', 'price' => 10]);
+
+        $response = $this->get(route('products.index', ['deals' => 1]));
+
+        $response->assertOk();
+        $response->assertSee($onSale->title);
+        $response->assertDontSee($fullPrice->title);
+    }
+
     public function test_in_stock_only_filter_excludes_products_with_no_available_variants(): void
     {
         $inStockProduct = $this->product(['title' => 'Available Widget', 'slug' => 'available-widget', 'price' => 10]);

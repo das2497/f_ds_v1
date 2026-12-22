@@ -130,10 +130,9 @@
       var badge = document.querySelector('[data-cart-badge]');
       if (badge) {
         badge.textContent = count;
-        badge.classList.toggle('d-none', Number(count) < 1);
       }
       var link = document.querySelector('[data-cart-link]');
-      if (link) link.setAttribute('aria-label', 'Cart (' + count + ' items)');
+      if (link) link.setAttribute('aria-label', 'Bag (' + count + ' items)');
     }
 
     function updateItemCountLabel(count) {

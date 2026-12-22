@@ -83,67 +83,38 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // Categories that don't fit on one line move into the "More" dropdown.
-  var priorityNav = document.querySelector("[data-priority-nav]");
-  var navMore = priorityNav && priorityNav.querySelector("[data-nav-more]");
-  if (navMore) {
-    var navMoreButton = navMore.querySelector("button");
-    var navCategoryItems = Array.from(priorityNav.querySelectorAll("[data-nav-category]"));
-    var navMoreGroups = Array.from(navMore.querySelectorAll("[data-nav-more-category]"));
+  // "All stores" dropdown in the desktop nav — hover opens it for a mouse,
+  // click/Enter toggles it for keyboard and touch.
+  var storesMenu = document.querySelector("[data-stores-menu]");
+  if (storesMenu) {
+    var storesButton = storesMenu.querySelector("button");
 
-    var setMoreOpen = function (open) {
-      navMore.classList.toggle("is-open", open);
-      navMoreButton.setAttribute("aria-expanded", open ? "true" : "false");
+    var setStoresOpen = function (open) {
+      storesMenu.classList.toggle("is-open", open);
+      storesButton.setAttribute("aria-expanded", open ? "true" : "false");
     };
 
-    var fitNav = function () {
-      if (!priorityNav.clientWidth) return; // hidden below the lg breakpoint
-      navCategoryItems.forEach(function (item) { item.classList.remove("d-none"); });
-      navMore.classList.add("d-none");
-
-      var visibleCount = navCategoryItems.length;
-      if (priorityNav.scrollWidth > priorityNav.clientWidth) {
-        navMore.classList.remove("d-none");
-        while (visibleCount > 0 && priorityNav.scrollWidth > priorityNav.clientWidth) {
-          visibleCount--;
-          navCategoryItems[visibleCount].classList.add("d-none");
-        }
-      }
-
-      var activeInMore = false;
-      navMoreGroups.forEach(function (group, index) {
-        group.classList.toggle("d-none", index < visibleCount);
-        if (index >= visibleCount && group.querySelector("[aria-current]")) activeInMore = true;
-      });
-      navMoreButton.classList.toggle("active", activeInMore);
-    };
-
-    fitNav();
-    window.addEventListener("resize", fitNav);
-    // Text widths change once the web font replaces the fallback.
-    if (document.fonts) document.fonts.ready.then(fitNav);
-
-    navMore.addEventListener("pointerenter", function (e) {
-      if (e.pointerType === "mouse") setMoreOpen(true);
+    storesMenu.addEventListener("pointerenter", function (e) {
+      if (e.pointerType === "mouse") setStoresOpen(true);
     });
-    navMore.addEventListener("pointerleave", function (e) {
-      if (e.pointerType === "mouse") setMoreOpen(false);
+    storesMenu.addEventListener("pointerleave", function (e) {
+      if (e.pointerType === "mouse") setStoresOpen(false);
     });
-    navMoreButton.addEventListener("click", function (e) {
+    storesButton.addEventListener("click", function (e) {
       // A mouse has already opened it by hovering; keyboard and touch toggle.
       var isMouse = e.pointerType === "mouse" && e.detail > 0;
-      setMoreOpen(isMouse || !navMore.classList.contains("is-open"));
+      setStoresOpen(isMouse || !storesMenu.classList.contains("is-open"));
     });
     document.addEventListener("click", function (e) {
-      if (!navMore.contains(e.target)) setMoreOpen(false);
+      if (!storesMenu.contains(e.target)) setStoresOpen(false);
     });
-    navMore.addEventListener("focusout", function (e) {
-      if (e.relatedTarget && !navMore.contains(e.relatedTarget)) setMoreOpen(false);
+    storesMenu.addEventListener("focusout", function (e) {
+      if (e.relatedTarget && !storesMenu.contains(e.relatedTarget)) setStoresOpen(false);
     });
-    navMore.addEventListener("keydown", function (e) {
+    storesMenu.addEventListener("keydown", function (e) {
       if (e.key === "Escape") {
-        setMoreOpen(false);
-        navMoreButton.focus();
+        setStoresOpen(false);
+        storesButton.focus();
       }
     });
   }

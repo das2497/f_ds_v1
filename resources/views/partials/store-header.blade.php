@@ -4,9 +4,9 @@
 @endphp
 
 <div class="site-topbar py-2">
-  <div class="container d-flex justify-content-between align-items-center small">
-    <div><i class="bi bi-truck me-1" aria-hidden="true"></i> Free shipping on orders over ${{ $freeShippingThreshold }} &nbsp;|&nbsp; Fast &amp; reliable delivery across USA</div>
-    <div class="d-none d-md-block"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i> <svg class="me-1" width="16" height="12" viewBox="0 0 16 12" aria-hidden="true" style="vertical-align: -1px;"><rect width="16" height="12" fill="#B22234"/><rect y="0.92" width="16" height="0.92" fill="#fff"/><rect y="2.77" width="16" height="0.92" fill="#fff"/><rect y="4.62" width="16" height="0.92" fill="#fff"/><rect y="6.46" width="16" height="0.92" fill="#fff"/><rect y="8.31" width="16" height="0.92" fill="#fff"/><rect y="10.15" width="16" height="0.92" fill="#fff"/><rect width="6.4" height="6.46" fill="#3C3B6E"/></svg> USA</div>
+  <div class="container d-flex justify-content-between align-items-center">
+    <div>Free US shipping on orders over ${{ $freeShippingThreshold }}</div>
+    <div class="d-none d-md-block">United States &middot; USD</div>
   </div>
 </div>
 
@@ -32,32 +32,39 @@
         <a href="{{ auth()->check() ? route('account.dashboard') : route('login') }}" class="site-action"
            aria-label="{{ auth()->check() ? 'Account' : 'Sign in to your account' }}">
           <i class="bi bi-person" aria-hidden="true"></i>
-          <span class="site-action__label">{{ auth()->check() ? 'Account' : 'Sign in' }}</span>
+          <span class="site-action__label">Account</span>
         </a>
 
         <a href="{{ auth()->check() ? route('wishlist.index') : route('login') }}" class="site-action"
-           aria-label="Wishlist{{ $wishlistItemCount > 0 ? " ({$wishlistItemCount} items)" : ' (empty)' }}">
+           aria-label="Saved items{{ $wishlistItemCount > 0 ? " ({$wishlistItemCount} items)" : ' (empty)' }}">
           <i class="bi bi-heart" aria-hidden="true"></i>
           @if ($wishlistItemCount > 0)
             <span class="cart-badge" aria-hidden="true">{{ $wishlistItemCount }}</span>
           @endif
-          <span class="site-action__label">Wishlist</span>
+          <span class="site-action__label">Saved</span>
         </a>
 
         <a href="{{ route('cart.index') }}" class="site-action" data-cart-link
-           aria-label="Cart ({{ $cartItemCount }} items)">
-          <i class="bi bi-cart3" aria-hidden="true"></i>
-          <span class="cart-badge @if ($cartItemCount < 1) d-none @endif" data-cart-badge aria-hidden="true">{{ $cartItemCount }}</span>
-          <span class="site-action__label">Cart</span>
+           aria-label="Bag ({{ $cartItemCount }} items)">
+          <i class="bi bi-bag" aria-hidden="true"></i>
+          <span class="cart-badge" data-cart-badge aria-hidden="true">{{ $cartItemCount }}</span>
+          <span class="site-action__label">Bag</span>
         </a>
       </div>
 
       <div class="col-12 col-lg order-lg-2">
         <form class="site-search d-flex" role="search" action="{{ route('products.index') }}" method="GET"
               data-search-suggest="{{ route('search.suggestions') }}">
+          <label for="siteSearchStore" class="visually-hidden">Search in store</label>
+          <select name="cat" id="siteSearchStore" class="site-search__store d-none d-md-block">
+            <option value="">All stores</option>
+            @foreach ($navCategories as $category)
+              <option value="{{ $category->slug }}" @selected($activeCategory === $category->slug)>{{ $category->name }}</option>
+            @endforeach
+          </select>
           <label for="siteSearchInput" class="visually-hidden">Search products</label>
           <input type="search" name="q" id="siteSearchInput" class="form-control"
-                 value="{{ request('q') }}" placeholder="Search for products, brands and more…"
+                 value="{{ request('q') }}" placeholder="Search products, stores and more"
                  autocomplete="off" enterkeyhint="search" role="combobox"
                  aria-autocomplete="list" aria-expanded="false" aria-controls="siteSearchResults">
           <button class="btn" type="submit" aria-label="Search">

@@ -31,7 +31,7 @@
         $activeFilters->push(['label' => 'In Stock', 'remove' => request()->except(['in_stock', 'page'])]);
     }
     if ($onSale) {
-        $activeFilters->push(['label' => 'On Sale', 'remove' => request()->except(['on_sale', 'page'])]);
+        $activeFilters->push(['label' => 'On Sale', 'remove' => request()->except(['on_sale', 'deals', 'page'])]);
     }
 
     // Search results and facet combinations are thin, near-duplicate pages.
@@ -42,7 +42,6 @@
         || $maxPrice !== null
         || $inStockOnly
         || $onSale
-        || request()->boolean('deals')
         || request()->filled('sort');
 
     $canonicalParams = array_filter([

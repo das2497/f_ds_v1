@@ -39,7 +39,8 @@ class ProductController extends Controller
         $minPrice = $request->filled('min_price') ? max(0, (float) $request->input('min_price')) : null;
         $maxPrice = $request->filled('max_price') ? max(0, (float) $request->input('max_price')) : null;
         $inStockOnly = $request->boolean('in_stock');
-        $onSale = $request->boolean('on_sale');
+        // The header's "Deals" link uses ?deals=1; it is the same filter as the "On Sale" checkbox.
+        $onSale = $request->boolean('on_sale') || $request->boolean('deals');
 
         $findProducts = fn (?string $term) => Product::query()
             ->with('variants')

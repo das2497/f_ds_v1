@@ -16,11 +16,49 @@
     :canonical="route('home')"
     :schema="$homeSchema">
 
+<section class="home-hero py-4" aria-label="Welcome">
+  <div class="container">
+    <div class="home-hero-grid">
+      <div class="home-hero-main">
+        <div class="home-hero-main-copy">
+          <div class="home-hero-eyebrow">A world of smart finds</div>
+          <h1 class="home-hero-title">Smart finds.<br>All in one place.</h1>
+          <p class="home-hero-lead">Discover handpicked products across the {{ $storeName }} family of stores.</p>
+          <a href="{{ route('products.index') }}" class="btn btn-accent btn-lg home-hero-cta">Explore our stores</a>
+        </div>
+        <img src="{{ asset('images/hero/hero-main.jpg') }}" alt="" class="home-hero-main-media" fetchpriority="high">
+      </div>
+
+      <a href="{{ route('products.index', ['deals' => 1]) }}" class="home-hero-promo home-hero-promo--holiday">
+        <span class="home-hero-promo-copy">
+          <span class="home-hero-promo-eyebrow">Holiday season</span>
+          <span class="home-hero-promo-title">Christmas deals</span>
+          <span class="home-hero-promo-link">Shop festive finds</span>
+        </span>
+        <img src="{{ asset('images/hero/hero-holiday.jpg') }}" alt="" class="home-hero-promo-media" loading="lazy" decoding="async">
+      </a>
+
+      <a href="{{ route('products.index', ['q' => 'pet']) }}" class="home-hero-promo home-hero-promo--pets">
+        <span class="home-hero-promo-copy">
+          <span class="home-hero-promo-eyebrow">Pet store</span>
+          <span class="home-hero-promo-title">Happy paws.<br>Happy days.</span>
+          <span class="home-hero-promo-link">Shop pet favorites</span>
+        </span>
+        <img src="{{ asset('images/hero/hero-pets.jpg') }}" alt="" class="home-hero-promo-media" loading="lazy" decoding="async">
+      </a>
+    </div>
+
+    <ul class="home-hero-trust list-unstyled mb-0">
+      <li><i class="bi bi-truck" aria-hidden="true"></i> Free shipping over ${{ $freeShippingThreshold }}</li>
+      <li><i class="bi bi-house" aria-hidden="true"></i> US delivery</li>
+      <li><i class="bi bi-shield-check" aria-hidden="true"></i> Secure checkout</li>
+      <li><i class="bi bi-headset" aria-hidden="true"></i> Customer support</li>
+    </ul>
+  </div>
+</section>
+
 @if ($slides->isNotEmpty())
 <section class="category-carousel-section py-4" aria-label="Featured categories">
-  {{-- The slides carry no visible intro copy of their own, so the page's
-       single <h1> lives here, visually hidden, ahead of the cards. --}}
-  <h1 class="visually-hidden">{{ config('store.tagline') }}</h1>
   <div class="container">
     <div class="category-carousel" data-carousel>
       <button type="button" class="category-carousel-arrow category-carousel-arrow-prev" data-carousel-prev aria-label="Scroll categories left">
@@ -43,7 +81,7 @@
                        autoplay muted loop playsinline aria-hidden="true"></video>
               @else
                 <img src="{{ asset('storage/'.$slide->media_path) }}" alt="{{ $slide->headline ?: $slide->cta_label ?: $storeName }}"
-                     @if ($loop->index < 2) fetchpriority="high" @else loading="lazy" decoding="async" @endif>
+                     loading="lazy" decoding="async">
               @endif
             @else
               <span class="ph-icon-wrap ph-icon-sm" aria-hidden="true">
@@ -60,21 +98,6 @@
     </div>
   </div>
 </section>
-@else
-  {{-- No carousel slides configured — the page still needs its <h1> and a
-       primary call to action. --}}
-  <section class="py-5" style="background:var(--color-primary)">
-    <div class="container text-center text-white py-4">
-      <div class="eyebrow-text" style="color:#93c5fd">Welcome to {{ $storeName }}</div>
-      <h1 class="display-5 fw-bold mb-3">{{ config('store.tagline') }}</h1>
-      <p class="mb-4" style="color:#cbd5e1">
-        Curated home, electronics and everyday essentials — with free shipping over ${{ $freeShippingThreshold }}.
-      </p>
-      <a href="{{ route('products.index') }}" class="btn btn-accent btn-lg">
-        Shop All Products <i class="bi bi-arrow-right" aria-hidden="true"></i>
-      </a>
-    </div>
-  </section>
 @endif
 
 @if ($homepageSections->isNotEmpty())
