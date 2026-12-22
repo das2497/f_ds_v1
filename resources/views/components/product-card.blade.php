@@ -97,36 +97,40 @@
         @if ($optionCount > 1)
             <div class="product-card__options-hint">{{ $optionCount }} options available</div>
         @endif
-        @if ($product->is_customizable && $firstVariant && ! $isOutOfStock)
-            {{-- A customizable product always needs a trip through its own
-                 design canvas first — a one-click add here would otherwise
-                 put it in the cart with no artwork at all. --}}
-            <a href="{{ route('products.show', $product) }}" class="btn btn-accent product-card__cta w-100 mt-2 btn-sm">
-                <i class="bi bi-brush" aria-hidden="true"></i> Customize
-                <span class="visually-hidden">{{ $product->title }}</span>
-            </a>
-        @elseif ($firstVariant && ! $isOutOfStock && $optionCount > 1)
-            {{-- Several variants exist (color/size…) — adding $firstVariant
-                 straight to the cart would silently pick one for the
-                 customer, so this sends them to the product page to choose
-                 instead of guessing. --}}
-            <a href="{{ route('products.show', $product) }}" class="btn btn-accent product-card__cta w-100 mt-2 btn-sm">
-                <i class="bi bi-ui-checks" aria-hidden="true"></i> Options
-                <span class="visually-hidden">for {{ $product->title }}</span>
-            </a>
-        @elseif ($firstVariant && ! $isOutOfStock)
-            <form action="{{ route('cart.store') }}" method="POST">
-                @csrf
-                <input type="hidden" name="product_variant_id" value="{{ $firstVariant->id }}">
-                <button type="submit" class="btn btn-accent product-card__cta w-100 mt-2 btn-sm">
-                    <i class="bi bi-cart-plus" aria-hidden="true"></i> Add to Cart
-                    <span class="visually-hidden">— {{ $product->title }}</span>
+        {{-- Pinned to the card's bottom edge so buttons line up across a row
+             whatever the title, swatches or options hint above take up. --}}
+        <div class="product-card__actions">
+            @if ($product->is_customizable && $firstVariant && ! $isOutOfStock)
+                {{-- A customizable product always needs a trip through its own
+                     design canvas first — a one-click add here would otherwise
+                     put it in the cart with no artwork at all. --}}
+                <a href="{{ route('products.show', $product) }}" class="btn btn-accent product-card__cta w-100 btn-sm">
+                    <i class="bi bi-brush" aria-hidden="true"></i> Customize
+                    <span class="visually-hidden">{{ $product->title }}</span>
+                </a>
+            @elseif ($firstVariant && ! $isOutOfStock && $optionCount > 1)
+                {{-- Several variants exist (color/size…) — adding $firstVariant
+                     straight to the cart would silently pick one for the
+                     customer, so this sends them to the product page to choose
+                     instead of guessing. --}}
+                <a href="{{ route('products.show', $product) }}" class="btn btn-accent product-card__cta w-100 btn-sm">
+                    <i class="bi bi-ui-checks" aria-hidden="true"></i> Options
+                    <span class="visually-hidden">for {{ $product->title }}</span>
+                </a>
+            @elseif ($firstVariant && ! $isOutOfStock)
+                <form action="{{ route('cart.store') }}" method="POST">
+                    @csrf
+                    <input type="hidden" name="product_variant_id" value="{{ $firstVariant->id }}">
+                    <button type="submit" class="btn btn-accent product-card__cta w-100 btn-sm">
+                        <i class="bi bi-cart-plus" aria-hidden="true"></i> Add to Cart
+                        <span class="visually-hidden">— {{ $product->title }}</span>
+                    </button>
+                </form>
+            @else
+                <button type="button" class="btn btn-accent product-card__cta w-100 btn-sm" disabled>
+                    Out of Stock<span class="visually-hidden"> — {{ $product->title }}</span>
                 </button>
-            </form>
-        @else
-            <button type="button" class="btn btn-accent product-card__cta w-100 mt-2 btn-sm" disabled>
-                Out of Stock<span class="visually-hidden"> — {{ $product->title }}</span>
-            </button>
-        @endif
+            @endif
+        </div>
     </div>
 </div>
