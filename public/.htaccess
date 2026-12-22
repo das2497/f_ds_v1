@@ -18,13 +18,13 @@
     # The path comes from THE_REQUEST (what the browser asked for), because the
     # host's root .htaccess rewrites into /public and REQUEST_URI would leak it.
     RewriteCond %{HTTP_HOST} ^www\.shobley\.com$ [NC]
-    RewriteCond %{THE_REQUEST} ^\S+\s+(/\S*)
+    RewriteCond %{THE_REQUEST} ^\S+\s+(/[^?\s]*)
     RewriteRule ^ https://shobley.com%1 [L,R=301,NE]
 
     RewriteCond %{HTTP_HOST} ^shobley\.com$ [NC]
     RewriteCond %{HTTPS} !=on
     RewriteCond %{HTTP:X-Forwarded-Proto} !=https
-    RewriteCond %{THE_REQUEST} ^\S+\s+(/\S*)
+    RewriteCond %{THE_REQUEST} ^\S+\s+(/[^?\s]*)
     RewriteRule ^ https://shobley.com%1 [L,R=301,NE]
 
     # Redirect Trailing Slashes If Not A Folder...
