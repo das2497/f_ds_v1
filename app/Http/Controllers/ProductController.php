@@ -8,6 +8,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Subcategory;
 use App\Services\Analytics\AttributionService;
+use App\Services\Analytics\BotDetector;
 use App\Services\Analytics\EventTracker;
 use App\Services\Analytics\Ga4BrowserEvents;
 use App\Services\Search\CategorySuggester;
@@ -26,6 +27,7 @@ class ProductController extends Controller
         private readonly AttributionService $attribution,
         private readonly SpellingCorrector $spelling,
         private readonly Ga4BrowserEvents $ga4Events,
+        private readonly BotDetector $bots,
     ) {}
 
     private const SUGGESTION_LIMIT = 6;
@@ -84,12 +86,14 @@ class ProductController extends Controller
         if ($searchTerm !== null) {
             // Logged before any spelling correction, so demand reports still
             // show what shoppers typed and that it found nothing.
-            AnalyticsDemandLog::create([
-                'event_type' => 'search',
-                'search_term' => $request->string('q')->toString(),
-                'results_count' => $products->total(),
-                'session_id' => $this->attribution->sessionId($request),
-            ]);
+            if (! $this->bots->isBot($request)) {
+                AnalyticsDemandLog::create([
+                    'event_type' => 'search',
+                    'search_term' => $request->string('q')->toString(),
+                    'results_count' => $products->total(),
+                    'session_id' => $this->attribution->sessionId($request),
+                ]);
+            }
 
             $this->tracker->track($request, 'search');
 
@@ -211,11 +215,13 @@ class ProductController extends Controller
             ->limit(4)
             ->get();
 
-        AnalyticsDemandLog::create([
-            'event_type' => 'view_item',
-            'product_id' => $product->id,
-            'session_id' => $this->attribution->sessionId($request),
-        ]);
+        if (! $this->bots->isBot($request)) {
+            AnalyticsDemandLog::create([
+                'event_type' => 'view_item',
+                'product_id' => $product->id,
+                'session_id' => $this->attribution->sessionId($request),
+            ]);
+        }
 
         $this->tracker->track($request, 'view_item', ['product_id' => $product->id]);
         $this->ga4Events->viewItem($product);

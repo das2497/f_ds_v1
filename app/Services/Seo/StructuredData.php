@@ -4,6 +4,7 @@ namespace App\Services\Seo;
 
 use App\Models\Product;
 use App\Services\Html\DescriptionSanitizer;
+use App\Services\SocialLinks;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -42,7 +43,7 @@ class StructuredData
             ]);
         }
 
-        if ($social = array_values(config('store.social', []))) {
+        if ($social = array_values(SocialLinks::active())) {
             $graph['sameAs'] = $social;
         }
 

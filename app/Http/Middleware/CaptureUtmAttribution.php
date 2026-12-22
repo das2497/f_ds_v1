@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\Analytics\AttributionService;
+use App\Services\Analytics\BotDetector;
 use App\Services\Analytics\EventTracker;
 use Closure;
 use Illuminate\Http\Request;
@@ -19,11 +20,12 @@ class CaptureUtmAttribution
     public function __construct(
         private readonly AttributionService $attribution,
         private readonly EventTracker $tracker,
+        private readonly BotDetector $bots,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->isMethod('GET') || $this->isExcluded($request)) {
+        if (! $request->isMethod('GET') || $this->isExcluded($request) || $this->bots->isBot($request)) {
             return $next($request);
         }
 

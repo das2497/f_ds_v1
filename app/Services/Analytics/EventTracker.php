@@ -14,13 +14,22 @@ use Illuminate\Http\Request;
  */
 class EventTracker
 {
-    public function __construct(private readonly AttributionService $attribution) {}
+    public function __construct(
+        private readonly AttributionService $attribution,
+        private readonly BotDetector $bots,
+    ) {}
 
     /**
+     * Records a browsing event — or nothing for a bot (see BotDetector).
+     *
      * @param  array<string, mixed>  $attributes
      */
-    public function track(Request $request, string $eventName, array $attributes = []): AnalyticsEvent
+    public function track(Request $request, string $eventName, array $attributes = []): ?AnalyticsEvent
     {
+        if ($this->bots->isBot($request)) {
+            return null;
+        }
+
         $touch = $this->attribution->currentTouch($request);
 
         return AnalyticsEvent::create([

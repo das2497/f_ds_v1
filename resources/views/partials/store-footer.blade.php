@@ -1,11 +1,11 @@
 @php
     $storeName = config('store.name');
     $supportEmail = config('store.contact.email');
-    $socialProfiles = collect(config('store.social', []))
+    $socialProfiles = collect(\App\Services\SocialLinks::active())
         ->map(fn (string $url, string $network) => [
             'url' => $url,
-            'label' => ['facebook' => 'Facebook', 'instagram' => 'Instagram', 'twitter' => 'X (Twitter)'][$network] ?? ucfirst($network),
-            'icon' => ['facebook' => 'bi-facebook', 'instagram' => 'bi-instagram', 'twitter' => 'bi-twitter-x'][$network] ?? 'bi-link-45deg',
+            'label' => \App\Services\SocialLinks::NETWORKS[$network]['label'],
+            'icon' => \App\Services\SocialLinks::NETWORKS[$network]['icon'],
         ]);
     $footerCategories = ($navCategories ?? collect())->take(4);
 @endphp

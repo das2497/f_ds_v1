@@ -36,6 +36,7 @@ use App\Http\Controllers\Admin\RefundController as AdminRefundController;
 use App\Http\Controllers\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Admin\SelectedProductController;
 use App\Http\Controllers\Admin\SettingsController as AdminSettingsController;
+use App\Http\Controllers\Admin\SocialLinksController;
 use App\Http\Controllers\Admin\StaffController as AdminStaffController;
 use App\Http\Controllers\Admin\SubcategoryController;
 use App\Http\Controllers\Admin\TaxRateController as AdminTaxRateController;
@@ -291,6 +292,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:super-admin'])
 
     Route::get('/pricing-settings', [PricingSettingsController::class, 'index'])->name('pricing-settings');
     Route::put('/pricing-settings', [PricingSettingsController::class, 'update'])->name('pricing-settings.update');
+
+    Route::get('/social-links', [SocialLinksController::class, 'index'])->name('social-links');
+    Route::put('/social-links', [SocialLinksController::class, 'update'])->name('social-links.update');
 
     Route::get('/policies/{policy?}', [AdminPolicyController::class, 'edit'])->whereIn('policy', PolicyPage::slugs())->name('policies.edit');
     Route::put('/policies/{policy}', [AdminPolicyController::class, 'update'])->whereIn('policy', PolicyPage::slugs())->name('policies.update');

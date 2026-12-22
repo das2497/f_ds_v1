@@ -24,9 +24,25 @@ class AttributionService
 
     private const TTL_MINUTES = 60 * 24 * 365;
 
+    /**
+     * The visitor's analytics session id. On a first visit (no cookie yet)
+     * the new id is kept on the request, so the cookie queued for it and
+     * every event of this request share one id instead of each getting a
+     * fresh UUID.
+     */
     public function sessionId(Request $request): string
     {
-        return $request->cookie(self::SESSION_COOKIE) ?? (string) Str::uuid();
+        $fromCookie = $request->cookie(self::SESSION_COOKIE);
+
+        if (filled($fromCookie)) {
+            return $fromCookie;
+        }
+
+        if (! $request->attributes->has(self::SESSION_COOKIE)) {
+            $request->attributes->set(self::SESSION_COOKIE, (string) Str::uuid());
+        }
+
+        return $request->attributes->get(self::SESSION_COOKIE);
     }
 
     public function ensureSessionCookie(Request $request): void

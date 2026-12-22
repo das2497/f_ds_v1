@@ -44,6 +44,9 @@ return [
     | Social profiles
     |--------------------------------------------------------------------------
     |
+    | Defaults only: once a super admin saves Admin → Social Media, the
+    | saved links win (see App\Services\SocialLinks).
+    |
     | Only profiles with a configured URL are rendered in the footer and
     | listed as Organization `sameAs` entries, so unset networks never
     | become dead "#" links.
@@ -51,8 +54,10 @@ return [
     */
 
     'social' => array_filter([
-        'facebook' => env('STORE_SOCIAL_FACEBOOK'),
-        'instagram' => env('STORE_SOCIAL_INSTAGRAM'),
+        'facebook' => env('STORE_SOCIAL_FACEBOOK', 'https://www.facebook.com/shobleyy'),
+        'instagram' => env('STORE_SOCIAL_INSTAGRAM', 'https://www.instagram.com/shob.ley/'),
+        'tiktok' => env('STORE_SOCIAL_TIKTOK', 'https://www.tiktok.com/@shobley'),
+        'youtube' => env('STORE_SOCIAL_YOUTUBE', 'https://www.youtube.com/@ShobleyUSA'),
         'twitter' => env('STORE_SOCIAL_TWITTER'),
     ]),
 
