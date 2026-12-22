@@ -1,8 +1,9 @@
 @php
     $steps = [
-        'shipping' => '1. Cart',
-        'payment' => '2. Shipping & Payment',
-        'confirmation' => '3. Confirmation',
+        'cart' => 'Cart',
+        'shipping' => 'Shipping',
+        'payment' => 'Payment',
+        'confirmation' => 'Confirmation',
     ];
 
     $stepOrder = array_keys($steps);
@@ -34,19 +35,24 @@
   @endif
 
   <nav aria-label="Checkout progress" class="mb-4">
-    <ol class="checkout-steps list-unstyled d-flex justify-content-center gap-4 mb-0 small">
+    <ol class="checkout-steps list-unstyled mb-0">
       @foreach ($steps as $key => $label)
         @php
           $index = array_search($key, $stepOrder, true);
           $isComplete = $index < $currentIndex;
           $isCurrent = $key === $step;
         @endphp
-        <li class="@if ($isComplete || $isCurrent) text-accent fw-semibold @else text-muted-slate @endif"
+        <li class="checkout-steps__item @if ($isComplete) is-complete @elseif ($isCurrent) is-current @endif"
             @if ($isCurrent) aria-current="step" @endif>
-          @if ($isComplete || $isCurrent)
-            <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>
+          <span class="checkout-steps__dot" aria-hidden="true">
+            @if ($isComplete)<i class="bi bi-check-lg"></i>@else{{ $index + 1 }}@endif
+          </span>
+          @if ($key === 'cart' && $isComplete && $step !== 'confirmation')
+            <a href="{{ route('cart.index') }}" class="checkout-steps__label">{{ $label }}</a>
+          @else
+            <span class="checkout-steps__label">{{ $label }}</span>
           @endif
-          {{ $label }}
+          @if ($isComplete)<span class="visually-hidden">(completed)</span>@endif
           @if ($isCurrent)<span class="visually-hidden">(current step)</span>@endif
         </li>
       @endforeach
