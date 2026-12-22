@@ -181,4 +181,57 @@ class OrderQueueTest extends TestCase
             ->assertForbidden();
         $this->assertModelExists($order);
     }
+
+    public function test_a_super_admin_can_delete_several_orders_at_once_after_typing_delete(): void
+    {
+        $superAdmin = $this->userWithRole('super-admin');
+        $first = $this->order(['order_number' => 'SHB-90001'], 'cj');
+        $second = $this->order(['order_number' => 'SHB-90002']);
+        $kept = $this->order(['order_number' => 'SHB-90003']);
+
+        $this->actingAs($superAdmin)->get(route('admin.orders'))
+            ->assertSee('name="ids[]"', false)
+            ->assertSee('id="orderBulkModal"', false);
+
+        $this->actingAs($superAdmin)->delete(route('admin.orders.bulk-destroy'), [
+            'ids' => [$first->id, $second->id],
+            'confirm_text' => 'delete',
+        ])->assertSessionHasErrors('confirm_text');
+        $this->assertModelExists($first);
+
+        $this->actingAs($superAdmin)->delete(route('admin.orders.bulk-destroy'), [
+            'ids' => [$first->id, $second->id],
+            'confirm_text' => 'DELETE',
+            'status' => 'paid',
+        ])->assertRedirect(route('admin.orders', ['status' => 'paid']))
+            ->assertSessionHas('status', '2 orders deleted.');
+
+        $this->assertModelMissing($first);
+        $this->assertModelMissing($second);
+        $this->assertModelExists($kept);
+        $this->assertDatabaseMissing('order_items', ['order_id' => $first->id]);
+
+        $log = AuditLog::where('action', 'Order Deleted')->latest('id')->first();
+        $this->assertStringContainsString('2 deleted in bulk', $log->details);
+        $this->assertStringContainsString('SHB-90001', $log->details);
+        $this->assertStringContainsString('SHB-90002', $log->details);
+    }
+
+    public function test_bulk_delete_needs_a_selection(): void
+    {
+        $this->actingAs($this->userWithRole('super-admin'))
+            ->delete(route('admin.orders.bulk-destroy'), ['confirm_text' => 'DELETE'])
+            ->assertSessionHasErrors('ids');
+    }
+
+    public function test_other_admins_cannot_bulk_delete_orders(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $order = $this->order(['order_number' => 'SHB-90004']);
+
+        $this->actingAs($admin)->get(route('admin.orders'))->assertDontSee('name="ids[]"', false);
+        $this->actingAs($admin)->delete(route('admin.orders.bulk-destroy'), ['ids' => [$order->id], 'confirm_text' => 'DELETE'])
+            ->assertForbidden();
+        $this->assertModelExists($order);
+    }
 }

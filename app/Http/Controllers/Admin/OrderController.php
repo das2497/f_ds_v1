@@ -16,6 +16,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -151,6 +152,45 @@ class OrderController extends Controller
         AuditLog::record('Order Deleted', $summary);
 
         return redirect()->route('admin.orders')->with('status', "Order #{$order->order_number} deleted.");
+    }
+
+    /**
+     * Deletes the selected orders the same way destroy() does one, after
+     * the admin types DELETE.
+     */
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'max:'.max(OrderQueuePreferences::PAGE_SIZES)],
+            'ids.*' => ['integer'],
+            'confirm_text' => ['required', 'string', Rule::in(['DELETE'])],
+        ], [
+            'ids.required' => 'Select at least one order to delete.',
+            'confirm_text.required' => 'Type DELETE to delete the selected orders.',
+            'confirm_text.in' => 'Type DELETE, in capitals, to delete the selected orders.',
+        ]);
+
+        $orders = Order::with('vendorOrders')->whereIn('id', $validated['ids'])->get();
+
+        if ($orders->isEmpty()) {
+            return back()->withErrors(['ids' => 'None of the selected orders exist any more.']);
+        }
+
+        $summary = $orders->map(fn (Order $order) => sprintf(
+            '#%s (%s, $%s, %s)',
+            $order->order_number,
+            $order->shipping_name,
+            number_format((float) $order->total, 2),
+            $order->displayStatus()['label'],
+        ))->implode('; ');
+
+        DB::transaction(fn () => Order::whereIn('id', $orders->modelKeys())->get()->each->delete());
+
+        $count = $orders->count();
+        AuditLog::record('Order Deleted', "{$count} deleted in bulk: {$summary}");
+
+        return redirect()->route('admin.orders', $request->only(['q', 'status', 'vendor', 'date_from', 'date_to', 'total_min', 'total_max', 'sort', 'direction', 'per_page']))
+            ->with('status', "{$count} ".Str::plural('order', $count).' deleted.');
     }
 
     /**

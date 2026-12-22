@@ -100,10 +100,22 @@
     </div>
 
     <div class="table-admin p-3">
+        @if ($canDelete && $orders->isNotEmpty())
+            <div class="order-bulk-bar d-none align-items-center gap-2 mb-2" id="orderBulkActions">
+                <span class="small fw-semibold" aria-live="polite"><span data-order-count>0</span> selected</span>
+                <button type="button" class="btn btn-sm btn-danger" data-bs-toggle="modal" data-bs-target="#orderBulkModal"><i class="bi bi-trash3 me-1"></i>Delete selected</button>
+                <button type="button" class="btn btn-sm btn-link text-decoration-none" id="orderBulkClear">Clear selection</button>
+            </div>
+        @endif
         <div class="table-responsive">
             <table class="table table-admin align-middle mb-0">
                 <thead>
                     <tr>
+                        @if ($canDelete)
+                            <th class="order-check-cell">
+                                <input class="form-check-input order-check-all m-0" type="checkbox" id="orderSelectAll" autocomplete="off" aria-label="Select all orders on this page">
+                            </th>
+                        @endif
                         @foreach ($columns as $column)
                             <th class="text-nowrap {{ in_array($column, $numericColumns, true) ? 'text-end' : '' }}">
                                 @if ($columnMeta[$column]['sort'])
@@ -130,6 +142,14 @@
                             $detailUrl = route('admin.orders.show', $order);
                         @endphp
                         <tr class="admin-order-row" onclick="window.location='{{ $detailUrl }}'" style="cursor:pointer">
+                            @if ($canDelete)
+                                <td class="order-check-cell" onclick="event.stopPropagation()">
+                                    <input class="form-check-input order-check m-0" type="checkbox" name="ids[]" value="{{ $order->id }}" form="orderBulkForm" autocomplete="off"
+                                           aria-label="Select order {{ $order->order_number }}"
+                                           @if ($order->status === 'paid') data-paid @endif
+                                           @if ($order->vendorOrders->contains(fn ($vo) => $vo->status === 'submitted' && filled($vo->vendor_external_order_id))) data-sent-to-vendor @endif>
+                                </td>
+                            @endif
                             @foreach ($columns as $column)
                                 <td class="{{ in_array($column, $numericColumns, true) ? 'text-end' : '' }}">
                                     @switch($column)
@@ -212,7 +232,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ count($columns) + 1 }}" class="text-center text-muted-slate py-4">
+                            <td colspan="{{ count($columns) + ($canDelete ? 2 : 1) }}" class="text-center text-muted-slate py-4">
                                 {{ request()->hasAny(['q', 'status', 'vendor', 'date_from', 'date_to', 'total_min', 'total_max']) ? 'No orders match these filters.' : 'No orders yet.' }}
                             </td>
                         </tr>
@@ -237,8 +257,95 @@
         @include('admin.orders._delete-modal')
     @endif
 
+    @if ($canDelete && $orders->isNotEmpty())
+        <div class="modal fade" id="orderBulkModal" tabindex="-1" aria-labelledby="orderBulkTitle" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <form action="{{ route('admin.orders.bulk-destroy') }}" method="POST" class="modal-content" id="orderBulkForm">
+                    @csrf
+                    @method('DELETE')
+                    @foreach (request()->only(['q', 'status', 'vendor', 'date_from', 'date_to', 'total_min', 'total_max', 'sort', 'direction', 'per_page']) as $key => $value)
+                        <input type="hidden" name="{{ $key }}" value="{{ $value }}">
+                    @endforeach
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="orderBulkTitle"><i class="bi bi-trash3 text-danger me-2"></i>Delete <span data-order-count>0</span> selected orders?</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small mb-2">This permanently deletes each order with its items, payment record, vendor orders, shipments, refunds and notes. <strong>It cannot be undone.</strong></p>
+                        <div class="alert alert-warning small py-2 d-none" id="orderBulkVendorWarning">
+                            <i class="bi bi-exclamation-triangle me-1"></i><strong data-order-vendor-count>0</strong> of them were already sent to a vendor. Deleting here does <strong>not</strong> cancel them with the vendor.
+                        </div>
+                        <div class="alert alert-warning small py-2 d-none" id="orderBulkPaidWarning">
+                            <i class="bi bi-exclamation-triangle me-1"></i><strong data-order-paid-count>0</strong> of them were paid for. Deleting does <strong>not</strong> refund the customers.
+                        </div>
+                        <label for="orderBulkConfirm" class="form-label small">Type <strong>DELETE</strong> to confirm</label>
+                        <input type="text" name="confirm_text" id="orderBulkConfirm" class="form-control" autocomplete="off" required>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-danger" id="orderBulkSubmit" disabled>Delete <span data-order-count>0</span> orders</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script>
+            (function () {
+                var checks = Array.from(document.querySelectorAll('.order-check'));
+                var all = document.getElementById('orderSelectAll');
+                var actions = document.getElementById('orderBulkActions');
+                var confirmInput = document.getElementById('orderBulkConfirm');
+                var submit = document.getElementById('orderBulkSubmit');
+
+                function setText(selector, value) {
+                    document.querySelectorAll(selector).forEach(function (el) { el.textContent = value; });
+                }
+
+                function refresh() {
+                    var checked = checks.filter(function (c) { return c.checked; });
+                    var paid = checked.filter(function (c) { return c.hasAttribute('data-paid'); }).length;
+                    var sent = checked.filter(function (c) { return c.hasAttribute('data-sent-to-vendor'); }).length;
+
+                    all.checked = checked.length === checks.length;
+                    all.indeterminate = checked.length > 0 && !all.checked;
+                    actions.classList.toggle('d-none', checked.length === 0);
+                    actions.classList.toggle('d-flex', checked.length > 0);
+                    setText('[data-order-count]', checked.length);
+                    setText('[data-order-paid-count]', paid);
+                    setText('[data-order-vendor-count]', sent);
+                    document.getElementById('orderBulkPaidWarning').classList.toggle('d-none', paid === 0);
+                    document.getElementById('orderBulkVendorWarning').classList.toggle('d-none', sent === 0);
+                }
+
+                all.addEventListener('change', function () {
+                    checks.forEach(function (c) { c.checked = all.checked; });
+                    refresh();
+                });
+                checks.forEach(function (c) { c.addEventListener('change', refresh); });
+                document.getElementById('orderBulkClear').addEventListener('click', function () {
+                    checks.forEach(function (c) { c.checked = false; });
+                    refresh();
+                });
+
+                confirmInput.addEventListener('input', function () {
+                    submit.disabled = confirmInput.value.trim() !== 'DELETE';
+                });
+                document.getElementById('orderBulkModal').addEventListener('show.bs.modal', function () {
+                    confirmInput.value = '';
+                    submit.disabled = true;
+                });
+                document.getElementById('orderBulkModal').addEventListener('shown.bs.modal', function () { confirmInput.focus(); });
+
+                refresh();
+            })();
+        </script>
+    @endif
+
     <style>
         .admin-order-row:hover { background-color: var(--color-border, #E2E8F0); }
+        .order-check-cell { width: 1%; cursor: default; }
+        .order-check, .order-check-all { border-color: var(--color-text-muted); }
+        .admin-order-row:has(.order-check:checked) { --bs-table-bg: rgba(37, 99, 235, .08); }
     </style>
 
 </x-admin-layout>

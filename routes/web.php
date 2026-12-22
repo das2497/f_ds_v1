@@ -276,6 +276,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:super-admin'])->group(function () {
     Route::post('/orders/{order}/release-now', [AdminOrderController::class, 'releaseNow'])->name('orders.release-now');
+    Route::delete('/orders', [AdminOrderController::class, 'bulkDestroy'])->name('orders.bulk-destroy');
     Route::delete('/orders/{order}', [AdminOrderController::class, 'destroy'])->name('orders.destroy');
 
     Route::get('/staff', [AdminStaffController::class, 'index'])->name('staff');
