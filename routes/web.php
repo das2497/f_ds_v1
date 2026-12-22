@@ -245,6 +245,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::delete('/ai-research/conversations/{conversation}', [AiResearchController::class, 'destroyConversation'])->name('ai-research.conversations.destroy');
 
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders');
+    Route::put('/orders/queue-preferences', [AdminOrderController::class, 'updateQueuePreferences'])->name('orders.queue-preferences');
     Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
     Route::post('/orders/{order}/notes', [AdminOrderController::class, 'storeNote'])->name('orders.notes.store');
     Route::put('/orders/{order}/shipping', [AdminOrderController::class, 'updateShipping'])->name('orders.shipping.update');
@@ -266,6 +267,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
     Route::delete('/messages/{message}', [ContactMessageController::class, 'destroy'])->name('messages.destroy');
 
     Route::get('/customers', [AdminCustomerController::class, 'index'])->name('customers');
+    Route::put('/customers/list-preferences', [AdminCustomerController::class, 'updateListPreferences'])->name('customers.list-preferences');
     Route::get('/customers/{customer}', [AdminCustomerController::class, 'show'])->name('customers.show');
     Route::post('/customers/{customer}/suspend', [AdminCustomerController::class, 'suspend'])->name('customers.suspend');
     Route::post('/customers/{customer}/reactivate', [AdminCustomerController::class, 'reactivate'])->name('customers.reactivate');
@@ -274,6 +276,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin|super-ad
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:super-admin'])->group(function () {
     Route::post('/orders/{order}/release-now', [AdminOrderController::class, 'releaseNow'])->name('orders.release-now');
+    Route::delete('/orders/{order}', [AdminOrderController::class, 'destroy'])->name('orders.destroy');
 
     Route::get('/staff', [AdminStaffController::class, 'index'])->name('staff');
     Route::post('/staff', [AdminStaffController::class, 'store'])->name('staff.store');

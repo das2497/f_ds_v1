@@ -169,7 +169,11 @@ class CustomerManagementTest extends TestCase
         $customer->assignRole('customer');
         $order = $this->makeOrder($customer, 50, 'paid');
 
-        $response = $this->actingAs($actor)->delete(route('admin.customers.destroy', $customer));
+        $this->actingAs($actor)->delete(route('admin.customers.destroy', $customer), ['confirm_email' => 'someone-else@example.com'])
+            ->assertSessionHasErrors('confirm_email');
+        $this->assertDatabaseHas('users', ['id' => $customer->id]);
+
+        $response = $this->actingAs($actor)->delete(route('admin.customers.destroy', $customer), ['confirm_email' => strtoupper($customer->email)]);
 
         $response->assertRedirect(route('admin.customers'));
         $response->assertSessionHas('status');
@@ -189,7 +193,7 @@ class CustomerManagementTest extends TestCase
         $staff->assignRole(['customer', 'admin']);
 
         $this->actingAs($actor)->post(route('admin.customers.suspend', $staff))->assertNotFound();
-        $this->actingAs($actor)->delete(route('admin.customers.destroy', $staff))->assertNotFound();
+        $this->actingAs($actor)->delete(route('admin.customers.destroy', $staff), ['confirm_email' => $staff->email])->assertNotFound();
 
         $this->assertFalse($staff->fresh()->isSuspended());
         $this->assertDatabaseHas('users', ['id' => $staff->id]);

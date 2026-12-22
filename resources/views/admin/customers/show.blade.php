@@ -23,16 +23,16 @@
                     <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-play-circle"></i> Reactivate</button>
                 </form>
             @else
-                <form action="{{ route('admin.customers.suspend', $customer) }}" method="POST" onsubmit="return confirm('Suspend {{ $customer->name }}\'s account? They won\'t be able to sign in.');">
+                <form action="{{ route('admin.customers.suspend', $customer) }}" method="POST" data-confirm="Suspend {{ $customer->name }}'s account? They won't be able to sign in." onsubmit="return confirm(this.dataset.confirm)">
                     @csrf
                     <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pause-circle"></i> Suspend</button>
                 </form>
             @endif
-            <form action="{{ route('admin.customers.destroy', $customer) }}" method="POST" onsubmit="return confirm('Permanently delete {{ $customer->name }}\'s account? This cannot be undone.');">
-                @csrf
-                @method('DELETE')
-                <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i> Delete</button>
-            </form>
+            <button type="button" class="btn btn-sm btn-outline-danger"
+                    data-delete-customer data-url="{{ route('admin.customers.destroy', $customer) }}"
+                    data-name="{{ $customer->name }}" data-email="{{ $customer->email }}" data-orders="{{ $customer->orders->count() }}">
+                <i class="bi bi-trash3"></i> Delete
+            </button>
             <a href="{{ route('admin.customers') }}" class="small text-accent text-decoration-none ms-2"><i class="bi bi-arrow-left"></i> Back to Customers</a>
         </div>
     </div>
@@ -80,4 +80,5 @@
             </tbody>
         </table>
     </div>
+    @include('admin.customers._delete-modal')
 </x-admin-layout>

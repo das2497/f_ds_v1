@@ -10,28 +10,169 @@ use App\Models\VendorShipment;
 use App\Rules\FullName;
 use App\Rules\UsPhoneNumber;
 use App\Services\Fulfillment\FulfillmentEngine;
+use App\Services\OrderQueuePreferences;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class OrderController extends Controller
 {
+    /**
+     * Queue states the status filter offers beyond the raw order statuses,
+     * matching the badges Order::displayStatus() shows.
+     *
+     * @var array<string, string>
+     */
+    public const STATUS_FILTERS = [
+        'pending_payment' => 'Pending Payment',
+        'paid' => 'Paid (all)',
+        'hold' => 'Hold',
+        'processing' => 'Processing',
+        'failed' => 'Failed Retry',
+        'submitted' => 'Vendor Submitted',
+        'cancelled' => 'Cancelled',
+        'refunded' => 'Refunded',
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    public const VENDOR_FILTERS = [
+        'cj' => 'CJDropshipping',
+        'aliexpress' => 'AliExpress',
+        'printful' => 'Printful',
+    ];
+
     public function index(Request $request): View
     {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', Rule::in(array_keys(self::STATUS_FILTERS))],
+            'vendor' => ['nullable', Rule::in(array_keys(self::VENDOR_FILTERS))],
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date'],
+            'total_min' => ['nullable', 'numeric', 'min:0'],
+            'total_max' => ['nullable', 'numeric', 'min:0'],
+            'sort' => ['nullable', Rule::in(array_keys(OrderQueuePreferences::COLUMNS))],
+            'direction' => ['nullable', Rule::in(['asc', 'desc'])],
+            'per_page' => ['nullable', 'integer', Rule::in(OrderQueuePreferences::PAGE_SIZES)],
+        ]);
+
+        $preferences = new OrderQueuePreferences($request->user());
+        $sortColumn = OrderQueuePreferences::COLUMNS[$filters['sort'] ?? '']['sort'] ?? null;
+        $direction = $filters['direction'] ?? 'desc';
+
         $orders = Order::query()
-            ->with('vendorOrders', 'items')
-            ->when($request->filled('q'), fn ($q) => $q->where(fn ($q2) => $q2
-                ->where('order_number', 'like', '%'.$request->string('q').'%')
-                ->orWhere('shipping_name', 'like', '%'.$request->string('q').'%')
+            ->with('vendorOrders', 'items', 'refunds')
+            ->when($filters['q'] ?? null, fn (Builder $query, string $search) => $query->where(fn (Builder $inner) => $inner
+                ->where('order_number', 'like', "%{$search}%")
+                ->orWhere('shipping_name', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")
+                ->orWhere('phone', 'like', "%{$search}%")
             ))
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
-            ->latest()
-            ->paginate(20)
+            ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $this->filterByQueueStatus($query, $status))
+            ->when($filters['vendor'] ?? null, fn (Builder $query, string $vendor) => $query->whereHas('items', fn (Builder $items) => $items->where('source_vendor', $vendor)))
+            ->when($filters['date_from'] ?? null, fn (Builder $query, string $from) => $query->where('created_at', '>=', Carbon::parse($from)->startOfDay()))
+            ->when($filters['date_to'] ?? null, fn (Builder $query, string $to) => $query->where('created_at', '<=', Carbon::parse($to)->endOfDay()))
+            ->when(filled($filters['total_min'] ?? null), fn (Builder $query) => $query->where('total', '>=', $filters['total_min']))
+            ->when(filled($filters['total_max'] ?? null), fn (Builder $query) => $query->where('total', '<=', $filters['total_max']))
+            ->when($sortColumn, fn (Builder $query) => $query->orderBy($sortColumn, $direction))
+            ->orderBy('id', $sortColumn ? $direction : 'desc')
+            ->paginate((int) ($filters['per_page'] ?? $preferences->pageSize()))
             ->withQueryString();
 
-        return view('admin.orders.index', compact('orders'));
+        return view('admin.orders.index', [
+            'orders' => $orders,
+            'columns' => $preferences->columns(),
+            'allColumns' => $preferences->orderedAllColumns(),
+            'pageSize' => $preferences->pageSize(),
+            'sort' => $sortColumn ? $filters['sort'] : null,
+            'direction' => $direction,
+            'activeFilterCount' => collect(['vendor', 'date_from', 'date_to', 'total_min', 'total_max'])
+                ->filter(fn (string $key) => filled($filters[$key] ?? null))->count(),
+        ]);
+    }
+
+    /**
+     * Saves which Order Queue columns this admin sees, their order and the
+     * page size, or puts them back to the defaults.
+     */
+    public function updateQueuePreferences(Request $request): RedirectResponse
+    {
+        $preferences = new OrderQueuePreferences($request->user());
+
+        if ($request->boolean('reset')) {
+            $preferences->reset();
+
+            return back()->with('status', 'Order Queue layout reset to the default.');
+        }
+
+        $validated = $request->validate([
+            'columns' => ['required', 'array', 'min:1'],
+            'columns.*' => ['string', Rule::in(array_keys(OrderQueuePreferences::COLUMNS))],
+            'per_page' => ['required', 'integer', Rule::in(OrderQueuePreferences::PAGE_SIZES)],
+        ]);
+
+        $preferences->save($validated['columns'], (int) $validated['per_page']);
+
+        return back()->with('status', 'Order Queue layout saved.');
+    }
+
+    /**
+     * Removes the order and everything stored with it (items, payment
+     * record, vendor orders, shipments, refunds, notes). Nothing is undone
+     * outside this store: a vendor that already has the order still ships
+     * it, and Stripe keeps the payment.
+     */
+    public function destroy(Request $request, Order $order): RedirectResponse
+    {
+        $request->validate([
+            'confirm_order_number' => ['required', 'string', Rule::in([$order->order_number])],
+        ], [
+            'confirm_order_number.in' => 'Type the order number exactly to delete it.',
+            'confirm_order_number.required' => 'Type the order number to delete it.',
+        ]);
+
+        $summary = sprintf(
+            'Order #%s — %s, $%s, %s, %s',
+            $order->order_number,
+            $order->shipping_name,
+            number_format((float) $order->total, 2),
+            $order->displayStatus()['label'],
+            $order->created_at->format('Y-m-d'),
+        );
+
+        $order->delete();
+
+        AuditLog::record('Order Deleted', $summary);
+
+        return redirect()->route('admin.orders')->with('status', "Order #{$order->order_number} deleted.");
+    }
+
+    /**
+     * @param  Builder<Order>  $query
+     */
+    private function filterByQueueStatus(Builder $query, string $status): void
+    {
+        $released = fn (Builder $q) => $q->whereNull('release_at')->orWhere('release_at', '<=', now());
+
+        match ($status) {
+            'hold' => $query->where('status', 'paid')->where('release_at', '>', now()),
+            'failed' => $query->where('status', 'paid')->where($released)
+                ->whereHas('vendorOrders', fn (Builder $vo) => $vo->where('status', 'failed')),
+            'submitted' => $query->where('status', 'paid')->where($released)
+                ->whereHas('vendorOrders')
+                ->whereDoesntHave('vendorOrders', fn (Builder $vo) => $vo->where('status', '!=', 'submitted')),
+            'processing' => $query->where('status', 'paid')->where($released)
+                ->whereDoesntHave('vendorOrders', fn (Builder $vo) => $vo->where('status', 'failed'))
+                ->where(fn (Builder $q) => $q->whereDoesntHave('vendorOrders')
+                    ->orWhereHas('vendorOrders', fn (Builder $vo) => $vo->where('status', '!=', 'submitted'))),
+            default => $query->where('status', $status),
+        };
     }
 
     public function show(Order $order): View
