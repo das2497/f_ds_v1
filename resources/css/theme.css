@@ -411,10 +411,15 @@ body {
 
 .homepage-section-items {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, 1fr) rather than 1fr: a long single word in a label
+     ("Borosilicate") must not push a tile wider than its column and out of
+     the card. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
+.homepage-section-title { min-width: 0; overflow-wrap: anywhere; }
 .homepage-section-item {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -447,8 +452,25 @@ body {
   height: 100%;
 }
 .homepage-section-item-label {
+  width: 100%;
   font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  /* Two lines at most so every tile in a card lines up. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Phones: each section card takes the full width (col-12 in home.blade.php)
+   and shows its tiles four across, so a card stays short instead of
+   stacking tall columns of squeezed tiles. */
+@media (max-width: 575.98px) {
+  .homepage-section-items { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+  .homepage-section-item-label { font-size: 0.75rem; }
 }
 
 /* ---------- Featured Products grid (homepage) — 7 cards per row on

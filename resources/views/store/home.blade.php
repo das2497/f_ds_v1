@@ -61,10 +61,10 @@
   <div class="container">
     <div class="row g-3">
       @foreach ($homepageSections as $section)
-        <div class="col-6 col-lg-3">
+        <div class="col-12 col-sm-6 col-lg-3">
           <div class="homepage-section-card card-surface p-3 h-100">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-              <h2 class="h6 fw-bold mb-0">{{ $section->title }}</h2>
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+              <h2 class="homepage-section-title h6 fw-bold mb-0">{{ $section->title }}</h2>
               <a href="{{ $section->link_url ?: route('products.index') }}" class="text-muted-slate text-decoration-none" aria-label="View all {{ $section->title }}">
                 <i class="bi bi-chevron-right" aria-hidden="true"></i>
               </a>
