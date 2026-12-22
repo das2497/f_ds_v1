@@ -54,12 +54,6 @@
         ?: StructuredData::excerpt($product->description, 150)
         ?: $product->title.' — $'.number_format($product->price, 2).' at '.config('store.name').'. Secure Stripe checkout and fast, reliable delivery across the USA.';
 
-    $returnWindow = config('store.return_window_days');
-    // Printful items are made to order, which the Shipping & Refund Policy
-    // excludes from returns (unless damaged/defective) and promises to
-    // state on the product page.
-    $isReturnable = $product->source_vendor !== 'printful';
-
     $story = ProductStory::render($product);
 
     $crumbs = [['name' => 'Home', 'url' => route('home')]];
@@ -102,7 +96,7 @@
        details, while phones still show them after the buy options. --}}
   <div class="row gy-5 gx-lg-5 d-lg-block clearfix">
     <div class="col-lg-6 float-lg-start">
-      @include('store._product-gallery', ['returnWindowDays' => $isReturnable ? $returnWindow : null])
+      @include('store._product-gallery')
     </div>
 
     <div class="col-lg-6 float-lg-end">
@@ -249,17 +243,6 @@
               <li>Express: typically 2–3 business days after dispatch</li>
             </ul>
             <a href="{{ route('policies.shipping-refund') }}#rates" class="text-accent">Shipping policy</a>
-          </div>
-        </details>
-        <details>
-          <summary><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i><h2>{{ $isReturnable ? $returnWindow.'-Day Returns' : 'Returns' }}</h2></summary>
-          <div class="pdp-accordion__body">
-            @if ($isReturnable)
-              <p>Not satisfied? Contact us within {{ $returnWindow }} days of delivery and we'll send you return instructions.</p>
-            @else
-              <p>This item is made to order, so it can only be returned if it arrives damaged or defective. Contact us within 7 days of delivery for a replacement or full refund.</p>
-            @endif
-            <a href="{{ route('policies.shipping-refund') }}#returns" class="text-accent">Returns policy</a>
           </div>
         </details>
       </div>

@@ -1,6 +1,5 @@
 {{-- Product photo gallery shared by the product and custom print pages.
-     Expects $product, $images (a collection of URLs) and optionally
-     $returnWindowDays (shows the returns badge when set). --}}
+     Expects $product and $images (a collection of URLs). --}}
 <div class="pdp-gallery">
   <div class="pdp-gallery-stage">
     <div class="pdp-gallery-main" data-gallery-zoom
@@ -12,21 +11,6 @@
         <div class="ph-icon-wrap" style="width:100%;height:100%" role="img" aria-label="No image available for {{ $product->title }}" data-gallery-main>
           <i class="bi bi-box-seam" aria-hidden="true"></i>
         </div>
-      @endif
-      @if ($returnWindowDays ?? null)
-        <svg class="pdp-return-badge" viewBox="0 0 100 100" role="img" aria-label="{{ $returnWindowDays }}-day returns">
-          <defs>
-            <path id="returnBadgeTop" d="M 17 50 A 33 33 0 0 1 83 50" />
-            <path id="returnBadgeBottom" d="M 9 50 A 41 41 0 0 0 91 50" />
-          </defs>
-          <circle cx="50" cy="50" r="50" fill="#fff" />
-          <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width="1.5" />
-          <g fill="currentColor" font-weight="700" text-anchor="middle">
-            <text font-size="13"><textPath href="#returnBadgeTop" startOffset="50%">{{ $returnWindowDays }}-DAY</textPath></text>
-            <text font-size="13"><textPath href="#returnBadgeBottom" startOffset="50%">RETURNS</textPath></text>
-            <text x="50" y="59" font-size="26" font-weight="800">{{ $returnWindowDays }}</text>
-          </g>
-        </svg>
       @endif
     </div>
 

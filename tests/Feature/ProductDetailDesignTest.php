@@ -56,20 +56,13 @@ class ProductDetailDesignTest extends TestCase
             ->assertSee('SAVE 20%');
     }
 
-    public function test_return_badge_is_shown_for_returnable_products(): void
+    public function test_product_page_does_not_show_returns_badge_or_section(): void
     {
         config(['store.return_window_days' => 30]);
 
         $this->get(route('products.show', $this->product()))
-            ->assertSee('pdp-return-badge', false)
-            ->assertSee('30-Day Returns');
-    }
-
-    public function test_made_to_order_products_state_they_are_not_returnable(): void
-    {
-        $this->get(route('products.show', $this->product(['source_vendor' => 'printful'])))
+            ->assertOk()
             ->assertDontSee('pdp-return-badge', false)
-            ->assertDontSee('-Day Returns')
-            ->assertSee('This item is made to order');
+            ->assertDontSee('30-Day Returns');
     }
 }

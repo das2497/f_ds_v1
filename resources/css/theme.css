@@ -987,24 +987,6 @@ body {
 }
 .pdp-accordion__body p { margin-bottom: 0.6rem; }
 
-/* Sits over the main photo; clicks fall through to the zoom/lightbox. */
-.pdp-return-badge {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 1;
-  width: 76px;
-  height: 76px;
-  color: #111;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-.is-zoomed .pdp-return-badge { opacity: 0; }
-
-@media (max-width: 575.98px) {
-  .pdp-return-badge { top: 10px; right: 10px; width: 64px; height: 64px; }
-}
-
 /* ---------- PDP sticky "Add to Cart" bar ---------- */
 
 .pdp-sticky-bar {
