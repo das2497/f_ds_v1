@@ -18,6 +18,34 @@ class AuthenticationTest extends TestCase
         $response->assertStatus(200);
     }
 
+    public function test_login_screen_links_to_password_reset_and_registration(): void
+    {
+        $response = $this->get('/login');
+
+        $response->assertOk()
+            ->assertSee(route('password.request'), false)
+            ->assertSee('Forgot password?')
+            ->assertSee(route('register'), false)
+            ->assertSee('autocomplete="current-password"', false)
+            ->assertSee('data-password-toggle', false);
+    }
+
+    public function test_failed_login_keeps_the_email_and_shows_the_error_inline(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->from('/login')->followingRedirects()->post('/login', [
+            'email' => $user->email,
+            'password' => 'wrong-password',
+        ]);
+
+        $response->assertOk()
+            ->assertSee('value="'.$user->email.'"', false)
+            ->assertSee('id="email-error"', false)
+            ->assertSee(trans('auth.failed'));
+        $this->assertGuest();
+    }
+
     public function test_a_customer_is_redirected_to_their_account_dashboard_after_login(): void
     {
         $this->seed(RoleSeeder::class);
