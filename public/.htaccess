@@ -17,6 +17,12 @@
     # Only the live domain matches, so local and staging hosts are untouched.
     # The path comes from THE_REQUEST (what the browser asked for), because the
     # host's root .htaccess rewrites into /public and REQUEST_URI would leak it.
+    # /public/... is the same page under a second URL: send it to the clean path.
+    # GET and HEAD only, so a webhook still posting to /public/... is not broken.
+    RewriteCond %{HTTP_HOST} ^(www\.)?shobley\.com$ [NC]
+    RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s+/public(?:/([^?\s]*))?[?\s]
+    RewriteRule ^ https://shobley.com/%1 [L,R=301,NE]
+
     RewriteCond %{HTTP_HOST} ^www\.shobley\.com$ [NC]
     RewriteCond %{THE_REQUEST} ^\S+\s+(/[^?\s]*)
     RewriteRule ^ https://shobley.com%1 [L,R=301,NE]
