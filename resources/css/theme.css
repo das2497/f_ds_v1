@@ -863,6 +863,9 @@ body {
   max-width: 100%;
   max-height: 100%;
 }
+/* The photo being slid away (see slideGalleryImage in main.js). */
+.pdp-gallery-stage .pdp-gallery-old { position: absolute; inset: 0; pointer-events: none; }
+.pdp-gallery-stage .pdp-gallery-main img.is-loading { visibility: hidden; }
 .pdp-gallery-arrow {
   position: absolute;
   top: 50%;

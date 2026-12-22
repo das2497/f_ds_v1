@@ -87,7 +87,13 @@
       main = document.querySelector('[data-gallery-main]');
     }
     if (!main || main.tagName !== 'IMG') return;
-    main.src = url;
+    // On first load this runs before main.js: the photo is just set.
+    if (window.slideGalleryImage) {
+      var current = thumbs.findIndex(function (t) { return t.classList.contains('active'); });
+      window.slideGalleryImage(main, url, match && thumbs.indexOf(match) < current ? -1 : 1);
+    } else {
+      main.src = url;
+    }
 
     // A variant photo that isn't in the gallery leaves no thumb highlighted.
     thumbs.forEach(function (t) {

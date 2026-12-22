@@ -341,6 +341,57 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
+  // Slides the PDP main photo out and the next one in. A copy of the old
+  // photo stays in view until the new one has loaded, so a slow connection
+  // never shows an empty frame. direction: 1 = next, -1 = previous. Visitors
+  // whose device asks for reduced motion get a fade instead.
+  var gallerySlide = 0;
+  window.slideGalleryImage = function (main, source, direction) {
+    if (main.getAttribute("src") === source) return;
+    var frame = main.closest(".pdp-gallery-stage .pdp-gallery-main");
+    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!frame || !main.animate) {
+      main.src = source;
+      return;
+    }
+
+    var slide = ++gallerySlide;
+    var old = frame.querySelector(".pdp-gallery-old");
+    // Clicked again before the last photo had loaded: keep showing the copy.
+    if (!old || !main.classList.contains("is-loading")) {
+      if (old) old.remove();
+      old = main.cloneNode();
+      old.removeAttribute("data-gallery-main");
+      old.removeAttribute("style");
+      old.alt = "";
+      old.setAttribute("aria-hidden", "true");
+      old.classList.add("pdp-gallery-old");
+      main.after(old);
+    }
+    main.getAnimations().forEach(function (animation) {
+      if (!(window.CSSTransition && animation instanceof CSSTransition)) animation.cancel();
+    });
+    main.classList.add("is-loading");
+    main.src = source;
+
+    var start = function () {
+      if (slide !== gallerySlide) return;
+      main.classList.remove("is-loading");
+      var timing = { duration: 400, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "backwards" };
+      if (!reducedMotion) {
+        main.animate([{ transform: "translateX(" + direction * 100 + "%)" }, { transform: "none" }], timing);
+      }
+      old.animate(reducedMotion
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [{ transform: "none" }, { transform: "translateX(" + direction * -100 + "%)" }], timing)
+        .onfinish = function () { old.remove(); };
+    };
+    main.decode().then(start, start);
+  };
+  // Set by the arrows, so wrapping from the last photo to the first still
+  // moves forwards.
+  var galleryDirection = 0;
+
   // PDP image/video gallery — thumbnail click swaps the main display. Thumbs
   // are <button> elements wrapping an <img> so they are keyboard reachable,
   // so the source comes from data-image/data-video rather than the
@@ -352,6 +403,9 @@ document.addEventListener("DOMContentLoaded", function () {
       var main = document.querySelector("[data-gallery-main]");
       if (!main) return;
       var type = thumb.dataset.type || "image";
+      var thumbs = Array.prototype.slice.call(document.querySelectorAll("[data-gallery-thumb]"));
+      var previous = thumbs.findIndex(function (t) { return t.classList.contains("active"); });
+      var direction = galleryDirection || (thumbs.indexOf(thumb) < previous ? -1 : 1);
 
       document.querySelectorAll("[data-gallery-thumb]").forEach(function (t) {
         t.classList.remove("active");
@@ -370,6 +424,9 @@ document.addEventListener("DOMContentLoaded", function () {
         var videoSrc = thumb.dataset.video;
         if (!videoSrc) return;
         if (main.tagName !== "VIDEO") {
+          gallerySlide++;
+          var old = main.parentElement.querySelector(".pdp-gallery-old");
+          if (old) old.remove();
           var video = document.createElement("video");
           video.setAttribute("data-gallery-main", "");
           video.controls = true;
@@ -393,9 +450,10 @@ document.addEventListener("DOMContentLoaded", function () {
         var thumbImg = thumb.querySelector("img");
         img.alt = thumbImg ? thumbImg.alt : "";
         main.replaceWith(img);
-        main = img;
+        img.src = source;
+        return;
       }
-      main.src = source;
+      window.slideGalleryImage(main, source, direction);
     });
   });
 
@@ -409,7 +467,9 @@ document.addEventListener("DOMContentLoaded", function () {
       var step = parseInt(arrow.dataset.galleryStep, 10);
       var current = thumbs.findIndex(function (t) { return t.classList.contains("active"); });
       var next = current === -1 ? (step > 0 ? 0 : thumbs.length - 1) : (current + step + thumbs.length) % thumbs.length;
+      galleryDirection = step;
       thumbs[next].click();
+      galleryDirection = 0;
     });
   });
 
