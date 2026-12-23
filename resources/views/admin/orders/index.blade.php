@@ -6,7 +6,7 @@
         $columnMeta = OrderQueuePreferences::COLUMNS;
         $vendorMeta = ['printful' => ['Printful', '#EDE9FE', '#6D28D9'], 'cj' => ['CJDropshipping', '#DBEAFE', '#1E40AF'], 'aliexpress' => ['AliExpress', '#FFEDD5', '#C2410C']];
         $numericColumns = ['items', 'subtotal', 'shipping', 'tax', 'total', 'profit'];
-        $canDelete = auth()->user()->hasRole('super-admin');
+        $canDelete = config('store.order_deletion') && auth()->user()->hasRole('super-admin');
         $sortUrl = function (string $column) use ($sort, $direction) {
             $next = $sort === $column && $direction === 'asc' ? 'desc' : 'asc';
 

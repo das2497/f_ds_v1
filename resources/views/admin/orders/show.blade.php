@@ -6,7 +6,7 @@
         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="copy-order-ref" data-ref="{{ $order->order_number }}" title="Copy order ref">
             <i class="bi bi-clipboard"></i>
         </button>
-        @role('super-admin')
+        @if (config('store.order_deletion') && auth()->user()->hasRole('super-admin'))
             <button type="button" class="btn btn-sm btn-outline-danger ms-auto"
                     data-delete-order data-url="{{ route('admin.orders.destroy', $order) }}"
                     data-order-number="{{ $order->order_number }}"
@@ -14,7 +14,7 @@
                     data-sent-to-vendor="{{ $order->vendorOrders->contains(fn ($vo) => $vo->status === 'submitted' && filled($vo->vendor_external_order_id)) ? 1 : 0 }}">
                 <i class="bi bi-trash3 me-1"></i>Delete order
             </button>
-        @endrole
+        @endif
     </div>
 
     @if (session('status'))
@@ -485,7 +485,7 @@
             }
         })();
     </script>
-    @role('super-admin')
+    @if (config('store.order_deletion') && auth()->user()->hasRole('super-admin'))
         @include('admin.orders._delete-modal')
-    @endrole
+    @endif
 </x-admin-layout>

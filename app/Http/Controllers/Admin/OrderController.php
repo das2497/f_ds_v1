@@ -131,6 +131,8 @@ class OrderController extends Controller
      */
     public function destroy(Request $request, Order $order): RedirectResponse
     {
+        abort_unless(config('store.order_deletion'), 403, 'Order deletion is turned off.');
+
         $request->validate([
             'confirm_order_number' => ['required', 'string', Rule::in([$order->order_number])],
         ], [
@@ -160,6 +162,8 @@ class OrderController extends Controller
      */
     public function bulkDestroy(Request $request): RedirectResponse
     {
+        abort_unless(config('store.order_deletion'), 403, 'Order deletion is turned off.');
+
         $validated = $request->validate([
             'ids' => ['required', 'array', 'max:'.max(OrderQueuePreferences::PAGE_SIZES)],
             'ids.*' => ['integer'],

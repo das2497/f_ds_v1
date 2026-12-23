@@ -28,6 +28,10 @@ return [
 
     'return_window_days' => (int) env('STORE_RETURN_WINDOW_DAYS', 30),
 
+    // Off: no one, not even a super-admin, can delete orders from the
+    // admin. Set ORDER_DELETION_ENABLED=true to bring the buttons back.
+    'order_deletion' => (bool) env('ORDER_DELETION_ENABLED', false),
+
     /*
     |--------------------------------------------------------------------------
     | Contact details

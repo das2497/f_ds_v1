@@ -156,6 +156,7 @@ class OrderQueueTest extends TestCase
 
     public function test_a_super_admin_can_delete_an_order_after_typing_its_number(): void
     {
+        config(['store.order_deletion' => true]);
         $superAdmin = $this->userWithRole('super-admin');
         $order = $this->order(['order_number' => 'SHB-80001'], 'cj');
 
@@ -173,6 +174,7 @@ class OrderQueueTest extends TestCase
 
     public function test_other_admins_cannot_delete_orders(): void
     {
+        config(['store.order_deletion' => true]);
         $admin = $this->userWithRole('admin');
         $order = $this->order(['order_number' => 'SHB-80002']);
 
@@ -184,6 +186,7 @@ class OrderQueueTest extends TestCase
 
     public function test_a_super_admin_can_delete_several_orders_at_once_after_typing_delete(): void
     {
+        config(['store.order_deletion' => true]);
         $superAdmin = $this->userWithRole('super-admin');
         $first = $this->order(['order_number' => 'SHB-90001'], 'cj');
         $second = $this->order(['order_number' => 'SHB-90002']);
@@ -219,6 +222,7 @@ class OrderQueueTest extends TestCase
 
     public function test_bulk_delete_needs_a_selection(): void
     {
+        config(['store.order_deletion' => true]);
         $this->actingAs($this->userWithRole('super-admin'))
             ->delete(route('admin.orders.bulk-destroy'), ['confirm_text' => 'DELETE'])
             ->assertSessionHasErrors('ids');
@@ -226,11 +230,30 @@ class OrderQueueTest extends TestCase
 
     public function test_other_admins_cannot_bulk_delete_orders(): void
     {
+        config(['store.order_deletion' => true]);
         $admin = $this->userWithRole('admin');
         $order = $this->order(['order_number' => 'SHB-90004']);
 
         $this->actingAs($admin)->get(route('admin.orders'))->assertDontSee('name="ids[]"', false);
         $this->actingAs($admin)->delete(route('admin.orders.bulk-destroy'), ['ids' => [$order->id], 'confirm_text' => 'DELETE'])
+            ->assertForbidden();
+        $this->assertModelExists($order);
+    }
+
+    public function test_order_deletion_is_off_by_default(): void
+    {
+        $superAdmin = $this->userWithRole('super-admin');
+        $order = $this->order(['order_number' => 'SHB-90005']);
+
+        $this->actingAs($superAdmin)->get(route('admin.orders'))->assertOk()
+            ->assertDontSee('data-delete-order', false)
+            ->assertDontSee('name="ids[]"', false);
+        $this->actingAs($superAdmin)->get(route('admin.orders.show', $order))->assertOk()
+            ->assertDontSee('data-delete-order', false);
+
+        $this->actingAs($superAdmin)->delete(route('admin.orders.destroy', $order), ['confirm_order_number' => 'SHB-90005'])
+            ->assertForbidden();
+        $this->actingAs($superAdmin)->delete(route('admin.orders.bulk-destroy'), ['ids' => [$order->id], 'confirm_text' => 'DELETE'])
             ->assertForbidden();
         $this->assertModelExists($order);
     }
