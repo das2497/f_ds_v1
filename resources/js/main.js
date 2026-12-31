@@ -644,4 +644,18 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     });
   });
+
+  // Homepage swipe rows: prev/next buttons scroll one view at a time
+  document.querySelectorAll("[data-scroll-target]").forEach(function (btn) {
+    var row = document.getElementById(btn.getAttribute("data-scroll-target"));
+    if (!row) return;
+    var toggleNav = function () {
+      btn.parentElement.hidden = row.scrollWidth <= row.clientWidth + 1;
+    };
+    toggleNav();
+    window.addEventListener("resize", toggleNav);
+    btn.addEventListener("click", function () {
+      row.scrollBy({ left: Number(btn.getAttribute("data-scroll-dir")) * row.clientWidth, behavior: "smooth" });
+    });
+  });
 });

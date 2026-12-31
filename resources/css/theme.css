@@ -509,11 +509,40 @@ body {
 .home-block__more:hover { text-decoration: underline; }
 .home-block__head--tabs .home-tabs { flex: 1 1 auto; }
 
-.home-category-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-  gap: 0.75rem;
+.home-block__actions { display: flex; align-items: center; gap: 1rem; }
+.home-scroll-nav { display: flex; gap: 0.35rem; }
+.home-scroll-nav[hidden] { display: none; }
+.home-scroll-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: #FFF;
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
 }
+.home-scroll-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
+
+/* One swipeable row: --per-view cards fit the width, the rest scroll. */
+.home-scroll-row {
+  --per-view: 4;
+  --row-gap: 0.75rem;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - (var(--per-view) - 1) * var(--row-gap)) / var(--per-view));
+  gap: var(--row-gap);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.home-scroll-row::-webkit-scrollbar { display: none; }
+.home-scroll-row > * { scroll-snap-align: start; }
+.home-category-row { --per-view: 8; }
 .home-category-tile {
   display: flex;
   flex-direction: column;
@@ -535,12 +564,9 @@ body {
 .home-category-tile i { font-size: 1.75rem; color: var(--color-accent); }
 .home-category-tile:hover { background: #E3ECFB; border-color: var(--color-accent); transform: translateY(-2px); color: var(--color-primary); }
 
-.home-collection-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 1rem;
-}
+.home-collection-grid { --per-view: 4; --row-gap: 1rem; }
 .home-collection-card {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   border-radius: 14px;
@@ -567,17 +593,22 @@ body {
 }
 .home-collection-card__body > .min-w-0 { min-width: 0; flex: 1; }
 .storefront .home-collection-card__title { font-size: 1rem; font-weight: 700; margin: 0 0 0.35rem; }
-.home-collection-card__items { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.home-collection-card__items a {
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 0.15rem 0.55rem;
+.home-collection-card__pill {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.65rem;
   border-radius: 999px;
   background: #FDE2E2;
   color: #B91C1C;
   text-decoration: none;
 }
-.home-collection-card__items a:hover { background: #FBCACA; }
+.home-collection-card__pill span { font-weight: 500; opacity: .8; }
+.home-collection-card__pill:hover { background: #FBCACA; color: #991B1B; }
 .home-collection-card__arrow {
   flex: none;
   display: inline-flex;
@@ -646,7 +677,7 @@ body {
 
 .home-trending-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(6, 1fr);
   gap: 0.75rem;
 }
 .home-trending-tile {
@@ -665,11 +696,17 @@ body {
 .home-trending-tile__label { padding: 0.5rem; text-align: center; font-size: 0.82rem; font-weight: 600; }
 
 @media (max-width: 991.98px) {
+  .home-category-row { --per-view: 6; }
+  .home-collection-grid { --per-view: 2.3; }
+  .home-trending-row { grid-template-columns: repeat(3, 1fr); }
   .home-trust { grid-template-columns: repeat(2, 1fr); row-gap: 1rem; }
   .home-trust__item:nth-child(3) { border-left: 0; }
 }
 @media (max-width: 575.98px) {
-  .home-category-row { grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
+  .home-category-row { --per-view: 4.4; --row-gap: 0.5rem; }
+  .home-collection-grid { --per-view: 1.3; }
+  .home-trending-row { grid-template-columns: repeat(2, 1fr); }
+  .home-scroll-nav { display: none; }
   .home-category-tile { min-height: 80px; font-size: 0.72rem; }
   .home-category-tile i { font-size: 1.4rem; }
   .home-banner { padding: 1.5rem; }

@@ -66,9 +66,15 @@
   <div class="container">
     <div class="home-block__head">
       <h2 id="home-categories" class="home-block__title">Shop by Category</h2>
-      <a href="{{ route('products.index') }}" class="home-block__more">View All Categories <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+      <div class="home-block__actions">
+        <div class="home-scroll-nav" aria-hidden="true">
+          <button type="button" class="home-scroll-btn" data-scroll-target="homeCategoryRow" data-scroll-dir="-1" tabindex="-1"><i class="bi bi-chevron-left"></i></button>
+          <button type="button" class="home-scroll-btn" data-scroll-target="homeCategoryRow" data-scroll-dir="1" tabindex="-1"><i class="bi bi-chevron-right"></i></button>
+        </div>
+        <a href="{{ route('products.index') }}" class="home-block__more">View All Categories <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+      </div>
     </div>
-    <div class="home-category-row">
+    <div class="home-category-row home-scroll-row" id="homeCategoryRow">
       @foreach ($navCategories as $category)
         <a href="{{ route('products.index', ['cat' => $category->slug]) }}" class="home-category-tile">
           <i class="bi {{ $category->icon ?: 'bi-grid' }}" aria-hidden="true"></i>
@@ -85,9 +91,15 @@
   <div class="container">
     <div class="home-block__head">
       <h2 id="home-collections" class="home-block__title">Shop by Collection</h2>
-      <a href="{{ route('products.index') }}" class="home-block__more">View All Collections <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+      <div class="home-block__actions">
+        <div class="home-scroll-nav" aria-hidden="true">
+          <button type="button" class="home-scroll-btn" data-scroll-target="homeCollectionRow" data-scroll-dir="-1" tabindex="-1"><i class="bi bi-chevron-left"></i></button>
+          <button type="button" class="home-scroll-btn" data-scroll-target="homeCollectionRow" data-scroll-dir="1" tabindex="-1"><i class="bi bi-chevron-right"></i></button>
+        </div>
+        <a href="{{ route('products.index') }}" class="home-block__more">View All Collections <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+      </div>
     </div>
-    <div class="home-collection-grid">
+    <div class="home-collection-grid home-scroll-row" id="homeCollectionRow">
       @foreach ($homepageSections as $section)
         @php $coverItem = $section->items->firstWhere('image_path') ?? $section->items->first(); @endphp
         <div class="home-collection-card">
@@ -101,11 +113,10 @@
           <div class="home-collection-card__body">
             <div class="min-w-0">
               <h3 class="home-collection-card__title">{{ $section->title }}</h3>
-              <div class="home-collection-card__items">
-                @foreach ($section->items->take(4) as $item)
-                  <a href="{{ $item->link_url ? url($item->link_url) : route('products.index') }}">{{ $item->label }}</a>
-                @endforeach
-              </div>
+              @php $leadItem = $section->items->first(); @endphp
+              <a href="{{ $leadItem->link_url ? url($leadItem->link_url) : route('products.index') }}" class="home-collection-card__pill">
+                {{ $leadItem->label }}@if ($section->items->count() > 1) <span>+{{ $section->items->count() - 1 }} more</span>@endif
+              </a>
             </div>
             <a href="{{ $section->link_url ? url($section->link_url) : route('products.index') }}" class="home-collection-card__arrow" aria-label="Shop {{ $section->title }}">
               <i class="bi bi-chevron-right" aria-hidden="true"></i>
