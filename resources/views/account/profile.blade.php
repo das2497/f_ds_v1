@@ -36,9 +36,9 @@
               @error('name') <div class="small text-danger mt-1">{{ $message }}</div> @enderror
             </div>
             <div class="col-md-6">
-              <label class="form-label small">Email Address</label>
-              <input type="email" name="email" class="form-control" value="{{ old('email', $user->email) }}" required>
-              @error('email') <div class="small text-danger mt-1">{{ $message }}</div> @enderror
+              <label for="profileEmail" class="form-label small">Email Address</label>
+              <input type="email" id="profileEmail" class="form-control" value="{{ $user->email }}" readonly disabled aria-describedby="profileEmailHelp">
+              <div id="profileEmailHelp" class="form-text small">Your email address can't be changed here. <a href="{{ route('contact') }}">Contact us</a> if it needs updating.</div>
             </div>
           </div>
           <button type="submit" class="btn btn-accent mt-4">Save Changes</button>

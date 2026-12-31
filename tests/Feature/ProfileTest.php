@@ -21,7 +21,7 @@ class ProfileTest extends TestCase
         $response->assertOk();
     }
 
-    public function test_profile_information_can_be_updated(): void
+    public function test_profile_name_can_be_updated(): void
     {
         $user = User::factory()->create();
 
@@ -29,7 +29,24 @@ class ProfileTest extends TestCase
             ->actingAs($user)
             ->patch('/profile', [
                 'name' => 'Test User',
-                'email' => 'test@example.com',
+            ]);
+
+        $response
+            ->assertSessionHasNoErrors()
+            ->assertRedirect('/profile');
+
+        $this->assertSame('Test User', $user->refresh()->name);
+    }
+
+    public function test_email_address_cannot_be_changed_from_the_profile_form(): void
+    {
+        $user = User::factory()->create(['email' => 'original@example.com']);
+
+        $response = $this
+            ->actingAs($user)
+            ->patch('/profile', [
+                'name' => 'Test User',
+                'email' => 'attacker@example.com',
             ]);
 
         $response
@@ -38,27 +55,19 @@ class ProfileTest extends TestCase
 
         $user->refresh();
 
-        $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
-        $this->assertNull($user->email_verified_at);
+        $this->assertSame('original@example.com', $user->email);
+        $this->assertNotNull($user->email_verified_at);
     }
 
-    public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void
+    public function test_profile_page_shows_the_email_address_as_read_only(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['email' => 'shown@example.com']);
 
-        $response = $this
-            ->actingAs($user)
-            ->patch('/profile', [
-                'name' => 'Test User',
-                'email' => $user->email,
-            ]);
-
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect('/profile');
-
-        $this->assertNotNull($user->refresh()->email_verified_at);
+        $this->actingAs($user)
+            ->get('/profile')
+            ->assertOk()
+            ->assertSee('value="shown@example.com" readonly disabled', false)
+            ->assertDontSee('name="email"', false);
     }
 
     public function test_user_can_delete_their_account(): void
