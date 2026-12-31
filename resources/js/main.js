@@ -626,4 +626,22 @@ document.addEventListener("DOMContentLoaded", function () {
       el.textContent = h + ":" + m + ":" + s;
     }, 1000);
   });
+
+  // Homepage "Featured Products" category tabs ([data-featured-filter])
+  document.querySelectorAll("[data-featured-filter]").forEach(function (section) {
+    var tabs = section.querySelectorAll("[data-filter]");
+    var cells = section.querySelectorAll("[data-category]");
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var slug = tab.getAttribute("data-filter");
+        tabs.forEach(function (t) {
+          t.classList.toggle("active", t === tab);
+          t.setAttribute("aria-pressed", t === tab ? "true" : "false");
+        });
+        cells.forEach(function (cell) {
+          cell.hidden = slug !== "" && cell.getAttribute("data-category") !== slug;
+        });
+      });
+    });
+  });
 });
