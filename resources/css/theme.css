@@ -703,9 +703,25 @@ body {
   .home-trust__item:nth-child(3) { border-left: 0; }
 }
 @media (max-width: 575.98px) {
+  .home-block { padding: 0.75rem 0; }
+  .home-block__head { flex-wrap: nowrap; margin-bottom: 0.75rem; }
+  .home-block__head--tabs { flex-wrap: wrap; }
+  .home-block__head--tabs .home-tabs { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .home-block__head--tabs .home-tabs::-webkit-scrollbar { display: none; }
+  .home-tab { white-space: nowrap; }
+  .storefront .home-block__title { font-size: 1.2rem; }
+  .home-block__more { font-size: 0.78rem; }
   .home-category-row { --per-view: 4.4; --row-gap: 0.5rem; }
-  .home-collection-grid { --per-view: 1.3; }
-  .home-trending-row { grid-template-columns: repeat(2, 1fr); }
+  .home-collection-grid { --per-view: 1.7; --row-gap: 0.75rem; }
+  .home-collection-card__media { aspect-ratio: 4 / 3; }
+  .home-collection-card__body { padding: 0.6rem 0.7rem; gap: 0.5rem; }
+  .storefront .home-collection-card__title { font-size: 0.9rem; }
+  .home-collection-card__pill { font-size: 0.68rem; padding: 0.15rem 0.5rem; }
+  .home-collection-card__arrow { width: 28px; height: 28px; }
+  .home-trending-row { grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+  .home-trending-tile__label { font-size: 0.72rem; padding: 0.4rem 0.25rem; }
+  .home-banner__deco--1 { font-size: 6rem; }
+  .home-banner__deco--2, .home-banner__deco--3 { display: none; }
   .home-scroll-nav { display: none; }
   .home-category-tile { min-height: 80px; font-size: 0.72rem; }
   .home-category-tile i { font-size: 1.4rem; }
